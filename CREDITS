@@ -1,0 +1,42 @@
+Kurgan includes code adapted from the following GPL-3.0 chess engines. The
+original copyright notices are reproduced below, and the adapted code remains
+under the GNU General Public License version 3, see LICENSE.
+
+Stockfish
+https://github.com/official-stockfish/Stockfish
+
+  Stockfish, a UCI chess playing engine derived from Glaurung 2.1
+  Copyright (C) 2004-2008 Tord Romstad (Glaurung author)
+  Copyright (C) 2008-2015 Marco Costalba, Joona Kiiski, Tord Romstad
+  Copyright (C) 2015-2019 Marco Costalba, Joona Kiiski, Gary Linscott, Tord Romstad
+  Copyright (C) 2004-2022 The Stockfish developers (see AUTHORS file)
+
+  - src/endgame.cpp: the specialized endgame evaluations (KXK, KBNK, KPK, KRKP,
+    KRKB, KRKN, KQKP, KQKR, KNNKP), the endgame scaling rules and their helper
+    functions are adapted from Stockfish's endgame.cpp.
+  - src/endgame.cpp: the KPK bitbase is adapted from Stockfish's bitbase.cpp.
+  - src/search.cpp: the Lazy SMP helper thread skip patterns (SKIP_SIZE and
+    SKIP_PHASE) are taken from Stockfish 10's search.cpp.
+
+Laser
+https://github.com/jeffreyan11/uci-chess-engine
+
+  Laser, a UCI chess engine written in C++11.
+  Copyright 2015-2018 Jeffrey An and Michael An
+
+  - src/evaluate.cpp: the hand-crafted king safety evaluation (pawn shield and
+    pawn storm, king attack points, safe checks, king pressure, missing minor
+    defenders, bishop diagonal pressure and the quadratic conversion) and its
+    king zone masks are adapted from Laser's eval.cpp.
+  - src/evaluate.cpp: the own versus opponent material imbalance term is
+    adapted from Laser's eval.cpp.
+  - src/tuned_params.h: the king safety parameter set follows Laser's eval.h,
+    with the values retuned for Kurgan.
+
+Xiphos
+https://github.com/milostatarevic/xiphos
+
+  Xiphos, a UCI chess engine
+  Copyright (C) 2018, 2019 Milos Tatarevic
+
+  - src/search.cpp: ProbCut follows the Xiphos implementation.
