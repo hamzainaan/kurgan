@@ -85,4 +85,4 @@ To the authors of the open source engines I have read, and to the Chess Programm
 
 ## License
 
-See `LICENSE`.
+See `LICENSE`. Code adapted from other engines is listed in `CREDITS`.
