@@ -1868,11 +1868,14 @@ namespace
     constexpr int INSTANT_MARGIN = INTERNAL_PAWN * 3 / 2;
     constexpr int INSTANT_MAX_DROP = INTERNAL_PAWN / 4;
     constexpr double INSTANT_TIME_SHARE = 0.25;
+    constexpr int INSTANT_MATE_DEPTH_SLACK = 2;
+    constexpr int INSTANT_MATE_STABLE_ITERATIONS = 1;
 
     bool instantAllowed()
     {
         return instant::enabled() && !analyseMode && multiPVSetting == 1 && mateGoal == 0 && activeLimits.depth == 0
-               && activeLimits.nodes == 0 && activeLimits.softNodes == 0 && manager::budgeted();
+               && activeLimits.nodes == 0 && activeLimits.softNodes == 0 && activeLimits.searchmoves.empty()
+               && manager::budgeted();
     }
 
     bool alternativesFailBelow(Position &pos, int depth, Move best, int beta)
@@ -1890,24 +1893,48 @@ namespace
         return !stopFlag.load(std::memory_order_relaxed) && score < beta;
     }
 
-    bool playsInstantly(Position &pos, int depth, Move best, int score, int scoreDrop, int stableIterations)
+    bool deliversMate(const Position &pos, int depth, const RootLine &line, int scoreDrop, int stableIterations)
     {
-        const instant::Kind kind = instant::kind();
-        if (kind == instant::Kind::NONE || !instantAllowed() || !instant::isCandidate(best))
+        if (line.score < MATE_THRESHOLD || scoreDrop > 0 || stableIterations < INSTANT_MATE_STABLE_ITERATIONS)
             return false;
 
+        const int plies = MATE - line.score;
+        if (plies > line.pvLength || depth < plies + INSTANT_MATE_DEPTH_SLACK)
+            return false;
+
+        Position probe = pos;
+        for (int i = 0; i < plies; ++i)
+            if (probe.halfmoveClock >= 100 || !probe.doMove(line.pv[i]) || probe.isRepetition(i + 1))
+                return false;
+        return isCheckmated(probe);
+    }
+
+    instant::Kind playsInstantly(Position &pos, int depth, const RootLine &line, int scoreDrop, int stableIterations)
+    {
+        if (!instantAllowed())
+            return instant::Kind::NONE;
+
+        if (deliversMate(pos, depth, line, scoreDrop, stableIterations))
+            return instant::Kind::MATE;
+
+        const Move best = line.move;
+        const int score = line.score;
+        const instant::Kind kind = instant::kindOf(best);
+        if (kind == instant::Kind::NONE)
+            return instant::Kind::NONE;
+
         if (kind == instant::Kind::FORCED)
-            return depth >= INSTANT_FORCED_DEPTH;
+            return depth >= INSTANT_FORCED_DEPTH ? kind : instant::Kind::NONE;
 
         if (depth < INSTANT_RECAPTURE_DEPTH || stableIterations < INSTANT_STABLE_ITERATIONS
             || scoreDrop > INSTANT_MAX_DROP || score >= MATE_THRESHOLD || score <= -MATE_THRESHOLD)
-            return false;
+            return instant::Kind::NONE;
 
         const double share = static_cast<double>(manager::optimumMs()) * INSTANT_TIME_SHARE;
         if (static_cast<double>(manager::elapsedMs()) > share)
-            return false;
+            return instant::Kind::NONE;
 
-        return alternativesFailBelow(pos, depth, best, score - INSTANT_MARGIN);
+        return alternativesFailBelow(pos, depth, best, score - INSTANT_MARGIN) ? kind : instant::Kind::NONE;
     }
 
     void reportInstant(instant::Kind kind)
@@ -1915,7 +1942,7 @@ namespace
         if (silentOutput)
             return;
         std::lock_guard<std::mutex> lock(outputMutex);
-        std::cout << "info string instant " << (kind == instant::Kind::FORCED ? "forced" : "recapture") << std::endl;
+        std::cout << "info string instant " << instant::name(kind) << std::endl;
     }
 
     // Sorts MultiPV lines by score and keeps ties in search order
@@ -2098,10 +2125,12 @@ namespace
 
                 manager::observe(previousScore, scoreDrop, stableIterations, rootMoveEffort(iterationBest));
 
-                if (lineCount > 0
-                    && playsInstantly(pos, depth, iterationBest, previousScore, scoreDrop, stableIterations))
+                const instant::Kind instantKind =
+                    lineCount > 0 ? playsInstantly(pos, depth, lines[0], scoreDrop, stableIterations)
+                                  : instant::Kind::NONE;
+                if (instantKind != instant::Kind::NONE)
                 {
-                    reportInstant(instant::kind());
+                    reportInstant(instantKind);
                     stopFlag.store(true, std::memory_order_relaxed);
                 }
                 else if (manager::budgeted()

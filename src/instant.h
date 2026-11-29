@@ -9,13 +9,16 @@ namespace instant
     {
         NONE,
         FORCED,
-        RECAPTURE
+        RECAPTURE,
+        EVASION,
+        WINNING,
+        MATE
     };
 
     void setEnabled(bool enabled);
     bool enabled();
 
     void classify(const Position &root, Move previousMove, PieceType previousVictim, bool restricted);
-    Kind kind();
-    bool isCandidate(Move m);
+    Kind kindOf(Move m);
+    const char *name(Kind kind);
 }
