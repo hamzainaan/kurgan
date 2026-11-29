@@ -1478,8 +1478,9 @@ namespace
                         if (ttMove != Move() && m == ttMove)
                             ++stats::current().ttMoveCutoffs;
 
-                        updateCutoffHistories(pos, m, prevMove, depth, ply, quiet, searchedQuiets, searchedQuietCount,
-                                              searchedCaptures, searchedCaptureCount);
+                        updateCutoffHistories(pos, m, prevMove, depth + (!inCheck && staticEval <= score), ply, quiet,
+                                              searchedQuiets, searchedQuietCount, searchedCaptures,
+                                              searchedCaptureCount);
                         break;
                     }
                 }
