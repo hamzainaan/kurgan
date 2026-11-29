@@ -9,7 +9,8 @@ namespace instant
     {
         NONE,
         FORCED,
-        RECAPTURE
+        RECAPTURE,
+        EVASION
     };
 
     void setEnabled(bool enabled);

@@ -55,6 +55,13 @@ namespace instant
             return;
         }
 
+        if (movegen::legality(root).checkers)
+        {
+            for (int i = 0; i < legal.count(); ++i)
+                addCandidate(legal[i], Kind::EVASION);
+            return;
+        }
+
         if (previousMove == Move() || previousVictim == NO_PIECE_TYPE)
             return;
 
@@ -84,6 +91,8 @@ namespace instant
             return "forced";
         case Kind::RECAPTURE:
             return "recapture";
+        case Kind::EVASION:
+            return "evasion";
         default:
             return "none";
         }
