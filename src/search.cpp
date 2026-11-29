@@ -1890,24 +1890,24 @@ namespace
         return !stopFlag.load(std::memory_order_relaxed) && score < beta;
     }
 
-    bool playsInstantly(Position &pos, int depth, Move best, int score, int scoreDrop, int stableIterations)
+    instant::Kind playsInstantly(Position &pos, int depth, Move best, int score, int scoreDrop, int stableIterations)
     {
-        const instant::Kind kind = instant::kind();
-        if (kind == instant::Kind::NONE || !instantAllowed() || !instant::isCandidate(best))
-            return false;
+        const instant::Kind kind = instant::kindOf(best);
+        if (kind == instant::Kind::NONE || !instantAllowed())
+            return instant::Kind::NONE;
 
         if (kind == instant::Kind::FORCED)
-            return depth >= INSTANT_FORCED_DEPTH;
+            return depth >= INSTANT_FORCED_DEPTH ? kind : instant::Kind::NONE;
 
         if (depth < INSTANT_RECAPTURE_DEPTH || stableIterations < INSTANT_STABLE_ITERATIONS
             || scoreDrop > INSTANT_MAX_DROP || score >= MATE_THRESHOLD || score <= -MATE_THRESHOLD)
-            return false;
+            return instant::Kind::NONE;
 
         const double share = static_cast<double>(manager::optimumMs()) * INSTANT_TIME_SHARE;
         if (static_cast<double>(manager::elapsedMs()) > share)
-            return false;
+            return instant::Kind::NONE;
 
-        return alternativesFailBelow(pos, depth, best, score - INSTANT_MARGIN);
+        return alternativesFailBelow(pos, depth, best, score - INSTANT_MARGIN) ? kind : instant::Kind::NONE;
     }
 
     void reportInstant(instant::Kind kind)
@@ -1915,7 +1915,7 @@ namespace
         if (silentOutput)
             return;
         std::lock_guard<std::mutex> lock(outputMutex);
-        std::cout << "info string instant " << (kind == instant::Kind::FORCED ? "forced" : "recapture") << std::endl;
+        std::cout << "info string instant " << instant::name(kind) << std::endl;
     }
 
     // Sorts MultiPV lines by score and keeps ties in search order
@@ -2098,10 +2098,13 @@ namespace
 
                 manager::observe(previousScore, scoreDrop, stableIterations, rootMoveEffort(iterationBest));
 
-                if (lineCount > 0
-                    && playsInstantly(pos, depth, iterationBest, previousScore, scoreDrop, stableIterations))
+                const instant::Kind instantKind =
+                    lineCount > 0
+                        ? playsInstantly(pos, depth, iterationBest, previousScore, scoreDrop, stableIterations)
+                        : instant::Kind::NONE;
+                if (instantKind != instant::Kind::NONE)
                 {
-                    reportInstant(instant::kind());
+                    reportInstant(instantKind);
                     stopFlag.store(true, std::memory_order_relaxed);
                 }
                 else if (manager::budgeted()

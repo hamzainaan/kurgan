@@ -16,6 +16,6 @@ namespace instant
     bool enabled();
 
     void classify(const Position &root, Move previousMove, PieceType previousVictim, bool restricted);
-    Kind kind();
-    bool isCandidate(Move m);
+    Kind kindOf(Move m);
+    const char *name(Kind kind);
 }

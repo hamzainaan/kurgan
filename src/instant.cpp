@@ -2,11 +2,13 @@
 
 #include "see.h"
 
+#include <array>
+
 namespace
 {
     bool enabledSetting = true;
-    instant::Kind rootKind = instant::Kind::NONE;
     MoveList candidates;
+    std::array<instant::Kind, MoveList::MAX_MOVES> candidateKinds{};
 
     void collectLegalMoves(const Position &root, MoveList &legal)
     {
@@ -15,6 +17,14 @@ namespace
         for (int i = 0; i < list.count(); ++i)
             if (movegen::isLegal(root, list[i]))
                 legal.add(list[i]);
+    }
+
+    void addCandidate(Move m, instant::Kind kind)
+    {
+        if (candidates.count() >= MoveList::MAX_MOVES)
+            return;
+        candidateKinds[static_cast<size_t>(candidates.count())] = kind;
+        candidates.add(m);
     }
 
     bool isRecapture(const Position &root, Move m, Square target)
@@ -31,7 +41,6 @@ namespace instant
 
     void classify(const Position &root, Move previousMove, PieceType previousVictim, bool restricted)
     {
-        rootKind = Kind::NONE;
         candidates.clear();
 
         if (!enabledSetting || restricted)
@@ -42,8 +51,7 @@ namespace instant
 
         if (legal.count() == 1)
         {
-            rootKind = Kind::FORCED;
-            candidates.add(legal[0]);
+            addCandidate(legal[0], Kind::FORCED);
             return;
         }
 
@@ -57,19 +65,27 @@ namespace instant
 
         for (int i = 0; i < legal.count(); ++i)
             if (isRecapture(root, legal[i], target))
-                candidates.add(legal[i]);
-
-        if (candidates.count() > 0)
-            rootKind = Kind::RECAPTURE;
+                addCandidate(legal[i], Kind::RECAPTURE);
     }
 
-    Kind kind() { return rootKind; }
-
-    bool isCandidate(Move m)
+    Kind kindOf(Move m)
     {
         for (int i = 0; i < candidates.count(); ++i)
             if (candidates[i] == m)
-                return true;
-        return false;
+                return candidateKinds[static_cast<size_t>(i)];
+        return Kind::NONE;
+    }
+
+    const char *name(Kind kind)
+    {
+        switch (kind)
+        {
+        case Kind::FORCED:
+            return "forced";
+        case Kind::RECAPTURE:
+            return "recapture";
+        default:
+            return "none";
+        }
     }
 }
