@@ -1868,11 +1868,14 @@ namespace
     constexpr int INSTANT_MARGIN = INTERNAL_PAWN * 3 / 2;
     constexpr int INSTANT_MAX_DROP = INTERNAL_PAWN / 4;
     constexpr double INSTANT_TIME_SHARE = 0.25;
+    constexpr int INSTANT_MATE_DEPTH_SLACK = 2;
+    constexpr int INSTANT_MATE_STABLE_ITERATIONS = 1;
 
     bool instantAllowed()
     {
         return instant::enabled() && !analyseMode && multiPVSetting == 1 && mateGoal == 0 && activeLimits.depth == 0
-               && activeLimits.nodes == 0 && activeLimits.softNodes == 0 && manager::budgeted();
+               && activeLimits.nodes == 0 && activeLimits.softNodes == 0 && activeLimits.searchmoves.empty()
+               && manager::budgeted();
     }
 
     bool alternativesFailBelow(Position &pos, int depth, Move best, int beta)
@@ -1890,10 +1893,34 @@ namespace
         return !stopFlag.load(std::memory_order_relaxed) && score < beta;
     }
 
-    instant::Kind playsInstantly(Position &pos, int depth, Move best, int score, int scoreDrop, int stableIterations)
+    bool deliversMate(const Position &pos, int depth, const RootLine &line, int scoreDrop, int stableIterations)
     {
+        if (line.score < MATE_THRESHOLD || scoreDrop > 0 || stableIterations < INSTANT_MATE_STABLE_ITERATIONS)
+            return false;
+
+        const int plies = MATE - line.score;
+        if (plies > line.pvLength || depth < plies + INSTANT_MATE_DEPTH_SLACK)
+            return false;
+
+        Position probe = pos;
+        for (int i = 0; i < plies; ++i)
+            if (probe.halfmoveClock >= 100 || !probe.doMove(line.pv[i]))
+                return false;
+        return isCheckmated(probe);
+    }
+
+    instant::Kind playsInstantly(Position &pos, int depth, const RootLine &line, int scoreDrop, int stableIterations)
+    {
+        if (!instantAllowed())
+            return instant::Kind::NONE;
+
+        if (deliversMate(pos, depth, line, scoreDrop, stableIterations))
+            return instant::Kind::MATE;
+
+        const Move best = line.move;
+        const int score = line.score;
         const instant::Kind kind = instant::kindOf(best);
-        if (kind == instant::Kind::NONE || !instantAllowed())
+        if (kind == instant::Kind::NONE)
             return instant::Kind::NONE;
 
         if (kind == instant::Kind::FORCED)
@@ -2099,9 +2126,8 @@ namespace
                 manager::observe(previousScore, scoreDrop, stableIterations, rootMoveEffort(iterationBest));
 
                 const instant::Kind instantKind =
-                    lineCount > 0
-                        ? playsInstantly(pos, depth, iterationBest, previousScore, scoreDrop, stableIterations)
-                        : instant::Kind::NONE;
+                    lineCount > 0 ? playsInstantly(pos, depth, lines[0], scoreDrop, stableIterations)
+                                  : instant::Kind::NONE;
                 if (instantKind != instant::Kind::NONE)
                 {
                     reportInstant(instantKind);

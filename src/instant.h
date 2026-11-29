@@ -11,7 +11,8 @@ namespace instant
         FORCED,
         RECAPTURE,
         EVASION,
-        WINNING
+        WINNING,
+        MATE
     };
 
     void setEnabled(bool enabled);

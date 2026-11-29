@@ -114,6 +114,8 @@ namespace instant
             return "evasion";
         case Kind::WINNING:
             return "winning";
+        case Kind::MATE:
+            return "mate";
         default:
             return "none";
         }
