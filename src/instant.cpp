@@ -31,6 +31,28 @@ namespace
     {
         return m.to() == target && !m.isCastling() && !m.isEnPassant() && see::ge(root, m, 0);
     }
+
+    Square recaptureTarget(const Position &root, Move previousMove, PieceType previousVictim)
+    {
+        if (previousMove == Move() || previousVictim == NO_PIECE_TYPE)
+            return SQ_NONE;
+
+        const Square target = previousMove.to();
+        const Piece occupant = root.board[target];
+        if (occupant == NO_PIECE || colorOf(occupant) == root.sideToMove)
+            return SQ_NONE;
+        return target;
+    }
+
+    constexpr int WINNING_GAIN = pieceValue(KNIGHT) - pieceValue(PAWN);
+
+    bool winsMaterial(const Position &root, Move m)
+    {
+        if (m.isCastling())
+            return false;
+        const bool tactical = m.isPromotion() || m.isEnPassant() || root.board[m.to()] != NO_PIECE;
+        return tactical && see::ge(root, m, WINNING_GAIN);
+    }
 }
 
 namespace instant
@@ -62,17 +84,14 @@ namespace instant
             return;
         }
 
-        if (previousMove == Move() || previousVictim == NO_PIECE_TYPE)
-            return;
-
-        const Square target = previousMove.to();
-        const Piece occupant = root.board[target];
-        if (occupant == NO_PIECE || colorOf(occupant) == root.sideToMove)
-            return;
-
+        const Square target = recaptureTarget(root, previousMove, previousVictim);
         for (int i = 0; i < legal.count(); ++i)
-            if (isRecapture(root, legal[i], target))
+        {
+            if (target != SQ_NONE && isRecapture(root, legal[i], target))
                 addCandidate(legal[i], Kind::RECAPTURE);
+            else if (winsMaterial(root, legal[i]))
+                addCandidate(legal[i], Kind::WINNING);
+        }
     }
 
     Kind kindOf(Move m)
@@ -93,6 +112,8 @@ namespace instant
             return "recapture";
         case Kind::EVASION:
             return "evasion";
+        case Kind::WINNING:
+            return "winning";
         default:
             return "none";
         }

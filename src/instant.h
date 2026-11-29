@@ -10,7 +10,8 @@ namespace instant
         NONE,
         FORCED,
         RECAPTURE,
-        EVASION
+        EVASION,
+        WINNING
     };
 
     void setEnabled(bool enabled);
