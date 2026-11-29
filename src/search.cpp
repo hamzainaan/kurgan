@@ -1904,7 +1904,7 @@ namespace
 
         Position probe = pos;
         for (int i = 0; i < plies; ++i)
-            if (probe.halfmoveClock >= 100 || !probe.doMove(line.pv[i]))
+            if (probe.halfmoveClock >= 100 || !probe.doMove(line.pv[i]) || probe.isRepetition(i + 1))
                 return false;
         return isCheckmated(probe);
     }
