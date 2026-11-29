@@ -45,7 +45,7 @@ namespace
     constexpr double LOW_CLOCK_OPTIMUM_MS = 3000.0;
     constexpr double SINGLE_REPLY_SCALE = 0.10;
 
-    constexpr int64_t HORIZON_MOVES = 40;
+    constexpr int64_t HORIZON_MOVES = 35;
     constexpr int64_t MAX_CAP_MOVES = 6;
     constexpr int EASY_ITERATIONS = 3;
     constexpr int EASY_SWING = 12;
