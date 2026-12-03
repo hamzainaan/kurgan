@@ -588,6 +588,22 @@ namespace
     constexpr int KILLER2_SCORE = 4900000;
     constexpr int COUNTERMOVE_SCORE = 4800000;
 
+    int generationOrder(const Position &pos, Move m, int index)
+    {
+        if (m.isCastling())
+            return (9 << 12) | index;
+        const Square from = m.from();
+        const Square to = m.to();
+        const PieceType pt = typeOf(pos.board[from]);
+        if (pt != PAWN)
+            return ((3 + pt) << 12) | (from << 6) | to;
+        if (m.isEnPassant() || pos.board[to] != NO_PIECE)
+            return (3 << 12) | index;
+        if (m.isPromotion())
+            return (to << 2) | (QUEEN - m.promoType());
+        return (((from ^ to) == 16 ? 2 : 1) << 12) | to;
+    }
+
     // Staged move picker that yields tactical moves before quiets
     struct MovePicker
     {
@@ -603,15 +619,16 @@ namespace
         bool qsearch = false;
         int lastHistory = 0;
 
-        const MoveList *source = nullptr;
+        MoveList *source = nullptr;
         Move counter{};
         int ply = 0;
         bool ttPending = false;
         bool tacticalScored = false;
         bool quietsScored = false;
+        bool quietsPending = false;
 
-        void init(const Position &pos, const MoveList &list, Move ttBest, Move counterMove, int plyIndex,
-                  bool capturesOnly)
+        void init(const Position &pos, MoveList &list, Move ttBest, Move counterMove, int plyIndex, bool capturesOnly,
+                  bool deferQuiets = false)
         {
             source = &list;
             counter = counterMove;
@@ -623,10 +640,14 @@ namespace
             deferredIndex = 0;
             tacticalScored = false;
             quietsScored = capturesOnly;
+            quietsPending = deferQuiets;
 
             ttMove = Move();
             ttPending = false;
             if (ttBest != Move() && (!capturesOnly || movegen::isTactical(pos, ttBest)))
+            {
+                if (!movegen::isTactical(pos, ttBest))
+                    appendQuiets(pos);
                 for (int i = 0; i < list.size; ++i)
                     if (list.moves[i] == ttBest)
                     {
@@ -634,6 +655,15 @@ namespace
                         ttPending = true;
                         break;
                     }
+            }
+        }
+
+        void appendQuiets(const Position &pos)
+        {
+            if (!quietsPending)
+                return;
+            quietsPending = false;
+            movegen::generateQuietMoves(pos, *source);
         }
 
         int historyOf(const Position &pos, Move m) const
@@ -646,7 +676,10 @@ namespace
             if (tacticalPhase)
                 tacticalScored = true;
             else
+            {
                 quietsScored = true;
+                appendQuiets(pos);
+            }
 
             const QuietHistory quietHistory(pos, ply);
             const MoveList &list = *source;
@@ -675,7 +708,7 @@ namespace
                 else
                     value = h;
 
-                const int64_t rank = static_cast<int64_t>(value) * 65536 + (65535 - i);
+                const int64_t rank = static_cast<int64_t>(value) * 65536 + (65535 - generationOrder(pos, m, i));
                 moves[count] = {value, m, h, rank};
                 ++count;
             }
@@ -702,6 +735,7 @@ namespace
             if (!quietsScored)
             {
                 quietsScored = true;
+                appendQuiets(pos);
                 const MoveList &list = *source;
                 for (int i = 0; i < list.size; ++i)
                 {
@@ -1246,10 +1280,10 @@ namespace
         if (inCheck)
             movegen::generateEvasions(pos, legality, list);
         else
-            movegen::generatePseudoLegalMoves(pos, list);
+            movegen::generateTacticalMoves(pos, list);
 
         MovePicker picker;
-        picker.init(pos, list, ttMove, counter, ply, false);
+        picker.init(pos, list, ttMove, counter, ply, false, !inCheck);
 
         Move bestMove{};
         int bestScore = -INF;
