@@ -473,11 +473,7 @@ namespace
     // Prints the hand crafted and NNUE and final evaluations
     void printEval(const Position &pos)
     {
-#ifdef KURGAN_HCE_OFF
-        std::cout << "eval " << evaluate::evaluate(pos) << std::endl;
-#else
         std::cout << "eval " << evaluate::hce(pos) << std::endl;
-#endif
         if (nnue::loaded())
             std::cout << "eval nnue " << nnue::evaluate(pos) << std::endl;
         std::cout << "eval final " << evaluate::evaluate(pos) << std::endl;
