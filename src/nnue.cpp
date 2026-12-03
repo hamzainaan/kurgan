@@ -22,7 +22,6 @@ namespace
 {
     std::string netFile;
     std::string loadError;
-    bool netEnabled = true;
 }
 
 #ifndef KURGAN_NNUE
@@ -31,7 +30,7 @@ bool nnue::loadEmbedded() { return false; }
 void nnue::unload() {}
 bool nnue::loaded() { return false; }
 const std::string &nnue::error() { return loadError; }
-void nnue::setEnabled(bool value) { netEnabled = value; }
+void nnue::setEnabled(bool) {}
 bool nnue::active() { return false; }
 const std::string &nnue::file() { return netFile; }
 uint32_t nnue::hash() { return 0; }
@@ -41,6 +40,8 @@ int nnue::evaluate(const Position &) { return 0; }
 
 namespace
 {
+    bool netEnabled = true;
+
     // Magic of the legacy KNN1 container.
     constexpr uint32_t LEGACY_MAGIC = 0x314E4E4B;
 
