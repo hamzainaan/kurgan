@@ -87,82 +87,55 @@ ifeq ($(COMPILER),msvc)
   $(error the embedded net needs g++ or clang++, MSVC cannot .incbin a net)
 endif
 
-ifeq ($(COMPILER),msvc)
-  EXE      := $(ENGINE).exe
-  CPPFLAGS := /I$(SRC_DIR) /I$(BUILD_DIR) /nologo /EHsc $(FEATURE_DEFS)
-  CXXSTD   := /std:c++latest
-  WARNINGS := /W3
-  MKDIR    := mkdir -p
-  DEPS     :=
-
-  ifeq ($(MODE),release)
-    OPT := /O2 /DNDEBUG /GL
-  else ifeq ($(MODE),debug)
-    OPT := /Od /Zi
-  else ifeq ($(MODE),profile-gen)
-    OPT := /O2 /GL /GENPROFILE
-  else ifeq ($(MODE),profile-use)
-    OPT := /O2 /GL /USEPROFILE
-  else
-    $(error Unknown MODE: $(MODE))
-  endif
-
-  ALLFLAGS := $(CXXSTD) $(WARNINGS) $(OPT) $(CPPFLAGS) $(CXXFLAGS)
-  LDFLAGS  := /link /LTCG
-  LINK_OBJS := $(OBJS)
-  COMPILE  = $(CXX) $(ALLFLAGS) /c $< /Fo$@
-  LINK     = $(CXX) $(LINK_OBJS) /Fe$@ $(LDFLAGS)
+ifeq ($(PLATFORM),windows)
+  EXE := $(ENGINE).exe
 else
-  ifeq ($(PLATFORM),windows)
-    EXE := $(ENGINE).exe
-  else
-    EXE := $(ENGINE)
-    LDFLAGS += -pthread
-  endif
-
-  CPPFLAGS := -I$(SRC_DIR) -I$(BUILD_DIR) $(FEATURE_DEFS)
-  CXXSTD   := -std=c++23
-  WARNINGS := -Wall -Wextra -Wshadow -Wconversion
-  LTO      ?= -flto
-  MKDIR    := mkdir -p
-  DEPS     := $(OBJS:.o=.d)
-
-  ifeq ($(TIER),native)
-    ARCHFLAGS := -march=native
-  else ifeq ($(TIER),baseline)
-    ARCHFLAGS :=
-  else ifeq ($(TIER),sse42)
-    ARCHFLAGS := -march=x86-64-v2
-  else ifeq ($(TIER),avx2)
-    ARCHFLAGS := -march=x86-64-v3
-  else ifeq ($(TIER),avx512)
-    ARCHFLAGS := -march=x86-64-v4
-  else ifeq ($(TIER),neoverse)
-    ARCHFLAGS := -mcpu=neoverse-n1
-  else ifeq ($(TIER),apple)
-    ARCHFLAGS := -mcpu=apple-m1
-  else
-    $(error Unknown TIER: $(TIER))
-  endif
-
-  ifeq ($(MODE),release)
-    OPT := -O3 -DNDEBUG $(ARCHFLAGS) $(LTO)
-  else ifeq ($(MODE),debug)
-    OPT := -O0 -g3 -DDEBUG
-  else ifeq ($(MODE),profile-gen)
-    OPT := -O3 -DNDEBUG $(ARCHFLAGS) -fprofile-generate=$(PGO_DATA)
-  else ifeq ($(MODE),profile-use)
-    OPT := -O3 -DNDEBUG $(ARCHFLAGS) -flto -fprofile-use=$(PGO_DATA) -fprofile-correction -fno-unroll-loops -fno-peel-loops -fno-tracer
-  else
-    $(error Unknown MODE: $(MODE))
-  endif
-
-  ALLFLAGS := $(CXXSTD) $(WARNINGS) $(OPT) $(CPPFLAGS) $(CXXFLAGS)
-  NET_OBJ  := $(BUILD_DIR)/net.o
-  LINK_OBJS := $(OBJS) $(NET_OBJ)
-  COMPILE  = $(CXX) $(ALLFLAGS) -MMD -MP -c $< -o $@
-  LINK     = $(CXX) $(ALLFLAGS) $(LINK_OBJS) -o $@ $(LDFLAGS)
+  EXE := $(ENGINE)
+  LDFLAGS += -pthread
 endif
+
+CPPFLAGS := -I$(SRC_DIR) -I$(BUILD_DIR) $(FEATURE_DEFS)
+CXXSTD   := -std=c++23
+WARNINGS := -Wall -Wextra -Wshadow -Wconversion
+LTO      ?= -flto
+MKDIR    := mkdir -p
+DEPS     := $(OBJS:.o=.d)
+
+ifeq ($(TIER),native)
+  ARCHFLAGS := -march=native
+else ifeq ($(TIER),baseline)
+  ARCHFLAGS :=
+else ifeq ($(TIER),sse42)
+  ARCHFLAGS := -march=x86-64-v2
+else ifeq ($(TIER),avx2)
+  ARCHFLAGS := -march=x86-64-v3
+else ifeq ($(TIER),avx512)
+  ARCHFLAGS := -march=x86-64-v4
+else ifeq ($(TIER),neoverse)
+  ARCHFLAGS := -mcpu=neoverse-n1
+else ifeq ($(TIER),apple)
+  ARCHFLAGS := -mcpu=apple-m1
+else
+  $(error Unknown TIER: $(TIER))
+endif
+
+ifeq ($(MODE),release)
+  OPT := -O3 -DNDEBUG $(ARCHFLAGS) $(LTO)
+else ifeq ($(MODE),debug)
+  OPT := -O0 -g3 -DDEBUG
+else ifeq ($(MODE),profile-gen)
+  OPT := -O3 -DNDEBUG $(ARCHFLAGS) -fprofile-generate=$(PGO_DATA)
+else ifeq ($(MODE),profile-use)
+  OPT := -O3 -DNDEBUG $(ARCHFLAGS) -flto -fprofile-use=$(PGO_DATA) -fprofile-correction -fno-unroll-loops -fno-peel-loops -fno-tracer
+else
+  $(error Unknown MODE: $(MODE))
+endif
+
+ALLFLAGS := $(CXXSTD) $(WARNINGS) $(OPT) $(CPPFLAGS) $(CXXFLAGS)
+NET_OBJ  := $(BUILD_DIR)/net.o
+LINK_OBJS := $(OBJS) $(NET_OBJ)
+COMPILE  = $(CXX) $(ALLFLAGS) -MMD -MP -c $< -o $@
+LINK     = $(CXX) $(ALLFLAGS) $(LINK_OBJS) -o $@ $(LDFLAGS)
 
 all: $(EXE)
 
