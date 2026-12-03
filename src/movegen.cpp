@@ -314,8 +314,15 @@ namespace
         return pinned;
     }
 
+    enum class GenType
+    {
+        ALL,
+        TACTICAL,
+        QUIET
+    };
+
     // Generates pawn pushes and captures and promotions and en passant within target
-    void generatePawnMoves(const Position &pos, Bitboard empty, MoveList &list, bool tacticalOnly = false,
+    void generatePawnMoves(const Position &pos, Bitboard empty, MoveList &list, GenType type = GenType::ALL,
                            Bitboard target = ~0ULL)
     {
         const Color us = pos.sideToMove;
@@ -328,7 +335,7 @@ namespace
         const Bitboard victims = pos.byColor[them] & target;
 
         Bitboard b = single & promoRank & target;
-        while (b)
+        while (type != GenType::QUIET && b)
         {
             const Square to = popLsb(b);
             const Square from = static_cast<Square>(to - up);
@@ -339,7 +346,7 @@ namespace
         }
 
         b = single & ~promoRank & target;
-        while (!tacticalOnly && b)
+        while (type != GenType::TACTICAL && b)
         {
             const Square to = popLsb(b);
             list.add(Move(static_cast<Square>(to - up), to));
@@ -347,7 +354,7 @@ namespace
 
         b = (us == WHITE ? ((pawns & RANK_2_BB) << 16) : ((pawns & RANK_7_BB) >> 16)) & empty
             & (us == WHITE ? empty << 8 : empty >> 8) & target;
-        while (!tacticalOnly && b)
+        while (type != GenType::TACTICAL && b)
         {
             const Square to = popLsb(b);
             list.add(Move(static_cast<Square>(to - 2 * up), to));
@@ -359,7 +366,7 @@ namespace
         const Bitboard capturers = us == WHITE ? ((reach & ~FILE_A_BB) >> 9) | ((reach & ~FILE_H_BB) >> 7)
                                                : ((reach & ~FILE_A_BB) << 7) | ((reach & ~FILE_H_BB) << 9);
 
-        Bitboard p = pawns & capturers;
+        Bitboard p = type == GenType::QUIET ? 0 : pawns & capturers;
         while (p)
         {
             const Square from = popLsb(p);
@@ -384,33 +391,37 @@ namespace
         }
     }
 
-    void generatePieceMoves(const Position &pos, PieceType pt, MoveList &list, bool tacticalOnly = false,
+    void generatePieceMoves(const Position &pos, PieceType pt, MoveList &list, GenType type = GenType::ALL,
                             Bitboard target = ~0ULL)
     {
         const Bitboard occ = pos.byColor[WHITE] | pos.byColor[BLACK];
-        const Bitboard notOurs = ~pos.byColor[pos.sideToMove] & target;
+        Bitboard notOurs = ~pos.byColor[pos.sideToMove] & target;
+        if (type == GenType::TACTICAL)
+            notOurs &= occ;
+        else if (type == GenType::QUIET)
+            notOurs &= ~occ;
 
         Bitboard pieces = pos.byColor[pos.sideToMove] & pos.byType[pt];
         while (pieces)
         {
             const Square from = popLsb(pieces);
             Bitboard targets = pieceAttacks(pt, from, occ) & notOurs;
-            if (tacticalOnly)
-                targets &= occ;
             while (targets)
                 list.add(Move(from, popLsb(targets)));
         }
     }
 
-    void generateKingMoves(const Position &pos, MoveList &list, bool tacticalOnly = false)
+    void generateKingMoves(const Position &pos, MoveList &list, GenType type = GenType::ALL)
     {
         const Bitboard k = pos.byColor[pos.sideToMove] & pos.byType[KING];
         if (!k)
             return;
         const Square ksq = lsb(k);
         Bitboard targets = kingAttacks[ksq] & ~pos.byColor[pos.sideToMove];
-        if (tacticalOnly)
+        if (type == GenType::TACTICAL)
             targets &= pos.byColor[WHITE] | pos.byColor[BLACK];
+        else if (type == GenType::QUIET)
+            targets &= ~(pos.byColor[WHITE] | pos.byColor[BLACK]);
         while (targets)
             list.add(Move(ksq, popLsb(targets)));
     }
@@ -524,11 +535,11 @@ void movegen::generateEvasions(const Position &pos, const Legality &info, MoveLi
         const Bitboard empty = ~(pos.byColor[WHITE] | pos.byColor[BLACK]);
         const Bitboard target = betweenTable[info.king][lsb(info.checkers)] | info.checkers;
 
-        generatePawnMoves(pos, empty, list, false, target);
-        generatePieceMoves(pos, KNIGHT, list, false, target);
-        generatePieceMoves(pos, BISHOP, list, false, target);
-        generatePieceMoves(pos, ROOK, list, false, target);
-        generatePieceMoves(pos, QUEEN, list, false, target);
+        generatePawnMoves(pos, empty, list, GenType::ALL, target);
+        generatePieceMoves(pos, KNIGHT, list, GenType::ALL, target);
+        generatePieceMoves(pos, BISHOP, list, GenType::ALL, target);
+        generatePieceMoves(pos, ROOK, list, GenType::ALL, target);
+        generatePieceMoves(pos, QUEEN, list, GenType::ALL, target);
     }
     generateKingMoves(pos, list);
 }
@@ -540,12 +551,25 @@ void movegen::generateTacticalMoves(const Position &pos, MoveList &list)
     const Bitboard occ = pos.byColor[WHITE] | pos.byColor[BLACK];
     const Bitboard empty = ~occ;
 
-    generatePawnMoves(pos, empty, list, true);
-    generatePieceMoves(pos, KNIGHT, list, true);
-    generatePieceMoves(pos, BISHOP, list, true);
-    generatePieceMoves(pos, ROOK, list, true);
-    generatePieceMoves(pos, QUEEN, list, true);
-    generateKingMoves(pos, list, true);
+    generatePawnMoves(pos, empty, list, GenType::TACTICAL);
+    generatePieceMoves(pos, KNIGHT, list, GenType::TACTICAL);
+    generatePieceMoves(pos, BISHOP, list, GenType::TACTICAL);
+    generatePieceMoves(pos, ROOK, list, GenType::TACTICAL);
+    generatePieceMoves(pos, QUEEN, list, GenType::TACTICAL);
+    generateKingMoves(pos, list, GenType::TACTICAL);
+}
+
+void movegen::generateQuietMoves(const Position &pos, MoveList &list)
+{
+    const Bitboard empty = ~(pos.byColor[WHITE] | pos.byColor[BLACK]);
+
+    generatePawnMoves(pos, empty, list, GenType::QUIET);
+    generatePieceMoves(pos, KNIGHT, list, GenType::QUIET);
+    generatePieceMoves(pos, BISHOP, list, GenType::QUIET);
+    generatePieceMoves(pos, ROOK, list, GenType::QUIET);
+    generatePieceMoves(pos, QUEEN, list, GenType::QUIET);
+    generateKingMoves(pos, list, GenType::QUIET);
+    generateCastling(pos, list);
 }
 
 bool movegen::isLegal(const Position &pos, Move move)

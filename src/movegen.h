@@ -117,6 +117,8 @@ namespace movegen
     // Generates the tactical subset in the same relative order as the full generator.
     void generateTacticalMoves(const Position &pos, MoveList &list);
 
+    void generateQuietMoves(const Position &pos, MoveList &list);
+
     // Checks whether a pseudo-legal move leaves the king out of check.
     bool isLegal(const Position &pos, Move move);
 

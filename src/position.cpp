@@ -376,6 +376,17 @@ void Position::undoMove(Move move)
     putPiece(undo.movedPiece, from);
 }
 
+uint64_t Position::keyAfter(Move move) const
+{
+    const Square from = move.from();
+    const Square to = move.to();
+    const Piece piece = board[from];
+    uint64_t key = zobristKey ^ sideKey ^ pieceKeys[piece][from] ^ pieceKeys[piece][to] ^ epKey(enPassantSquare);
+    if (board[to] != NO_PIECE)
+        key ^= pieceKeys[board[to]][to];
+    return key;
+}
+
 void Position::doNullMove()
 {
     initZobrist();

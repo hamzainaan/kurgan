@@ -77,7 +77,7 @@ Prebuilt binaries for Linux, Windows, macOS and Android are on the [releases pag
 
 It speaks UCI. Point a GUI at it, or drive it from a terminal.
 
-`make test` runs the perft suite and the benchmark. If perft fails, the engine is wrong and nothing else matters. The benchmark's node count is the reference for deciding whether your clever idea was, in fact, clever.
+`make test` runs the perft suite and the benchmark. If perft fails, the engine is wrong and nothing else matters. The benchmark's node count is the reference for deciding whether your clever idea was, in fact, clever. `make test` fails when either one disagrees with its reference, so a change that moves the node count also updates `BENCH_NODES` in the `Makefile`.
 
 ## Thanks
 

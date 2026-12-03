@@ -22,7 +22,6 @@ namespace
 {
     std::string netFile;
     std::string loadError;
-    bool netEnabled = true;
 }
 
 #ifndef KURGAN_NNUE
@@ -31,7 +30,7 @@ bool nnue::loadEmbedded() { return false; }
 void nnue::unload() {}
 bool nnue::loaded() { return false; }
 const std::string &nnue::error() { return loadError; }
-void nnue::setEnabled(bool value) { netEnabled = value; }
+void nnue::setEnabled(bool) {}
 bool nnue::active() { return false; }
 const std::string &nnue::file() { return netFile; }
 uint32_t nnue::hash() { return 0; }
@@ -41,6 +40,8 @@ int nnue::evaluate(const Position &) { return 0; }
 
 namespace
 {
+    bool netEnabled = true;
+
     // Magic of the legacy KNN1 container.
     constexpr uint32_t LEGACY_MAGIC = 0x314E4E4B;
 
@@ -199,7 +200,7 @@ namespace
     }
 
     // Clipped square used by the SCReLU activation
-    int32_t squareOf(int32_t value)
+    [[maybe_unused]] int32_t squareOf(int32_t value)
     {
         const int32_t clamped = value < 0 ? 0 : (value > nnue::QA ? nnue::QA : value);
         return clamped * clamped;
@@ -213,8 +214,8 @@ namespace
         const __m256i high = _mm256_set1_epi32(nnue::QA);
         __m256i lo = _mm256_setzero_si256();
         __m256i hi = _mm256_setzero_si256();
-        int i = 0;
-        for (; i + 8 <= nnue::HALF_DIM; i += 8)
+        static_assert(nnue::HALF_DIM % 8 == 0);
+        for (int i = 0; i < nnue::HALF_DIM; i += 8)
         {
             const __m256i value0 = _mm256_min_epi32(
                 _mm256_max_epi32(_mm256_cvtepi16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i *>(acc0 + i))),
@@ -239,11 +240,7 @@ namespace
         lo = _mm256_add_epi64(lo, hi);
         alignas(32) int64_t lanes[4];
         _mm256_store_si256(reinterpret_cast<__m256i *>(lanes), lo);
-        int64_t total = lanes[0] + lanes[1] + lanes[2] + lanes[3];
-        for (; i < nnue::HALF_DIM; ++i)
-            total += static_cast<int64_t>(squareOf(acc0[i])) * row[i]
-                     + static_cast<int64_t>(squareOf(acc1[i])) * row[nnue::HALF_DIM + i];
-        return total;
+        return lanes[0] + lanes[1] + lanes[2] + lanes[3];
     }
 #elif defined(__SSE4_1__)
     int64_t headWide(const int16_t *acc0, const int16_t *acc1, const int16_t *row)

@@ -58,6 +58,8 @@ public:
     void doNullMove();
     void undoNullMove();
 
+    uint64_t keyAfter(Move move) const;
+
     // Checks whether the current position repeats on the search path. The ply
     // locates the root, so a second occurrence in search draws but game history
     // needs three.

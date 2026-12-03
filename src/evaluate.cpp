@@ -1,13 +1,10 @@
 #include "evaluate.h"
 
 #include "endgame.h"
+#include "movegen.h"
 #include "nnue.h"
 #include "position.h"
 #include "stats.h"
-
-#ifndef KURGAN_HCE_OFF
-
-#include "movegen.h"
 #include "tuned_params.h"
 
 #include <algorithm>
@@ -825,8 +822,6 @@ int evaluate::hce(const Position &pos)
     return stmScore + tuned::TEMPO;
 }
 
-#endif
-
 namespace
 {
     // Uses NNUE when it is active and the hand crafted evaluation otherwise
@@ -836,12 +831,7 @@ namespace
         if (nnue::active())
             return nnue::evaluate(pos);
 #endif
-#ifdef KURGAN_HCE_OFF
-        (void)pos;
-        return 0;
-#else
         return evaluate::hce(pos);
-#endif
     }
 }
 
