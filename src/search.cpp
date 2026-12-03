@@ -1270,6 +1270,7 @@ namespace
                 continue;
             if (!movegen::isLegal(pos, m, legality))
                 continue;
+            tt::prefetch(pos.keyAfter(m));
 
             const bool quiet = !movegen::isTactical(pos, m);
             const int histScore = picker.lastHistory;
@@ -1609,6 +1610,7 @@ namespace
         int legalMoves = 0;
         for (Move m = picker.next(pos); m != Move(); m = picker.next(pos))
         {
+            tt::prefetch(pos.keyAfter(m));
             if (!inCheck)
             {
                 const int seeScore = picker.lastSeeValid ? picker.lastSee : (see::ge(pos, m, 0) ? 1 : -1);
