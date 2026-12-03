@@ -1,7 +1,6 @@
 #include "evaluate.h"
 #include "movegen.h"
 #include "position.h"
-#include "texel_params.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,12 +10,26 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include <sys/wait.h>
 #include <unistd.h>
+
+#if __has_include("texel_params.h")
+#include "texel_params.h"
+#else
+struct TexelParam
+{
+    const char *name;
+    int *data;
+    int count;
+};
+
+constexpr std::span<const TexelParam> texelParams;
+#endif
 
 namespace
 {
@@ -333,6 +346,11 @@ int main(int argc, char **argv)
 
     movegen::init();
     collectSlots();
+    if (slots.empty())
+    {
+        std::cerr << "no parameters to tune, run tools/texel.py" << std::endl;
+        return 1;
+    }
 
     const std::vector<Sample> samples = loadSamples(settings.dataPath);
     if (samples.empty())
