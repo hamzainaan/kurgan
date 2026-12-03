@@ -176,7 +176,7 @@ $(OBJ_DIR):
 
 # Mach-O needs its own section directive and an underscore prefix on symbols.
 $(BUILD_DIR)/net.S: $(EMBED_NET) | $(OBJ_DIR)
-	printf '#ifdef __APPLE__\n\t.const_data\n\t.globl _kEmbeddedNet\n_kEmbeddedNet:\n\t.incbin "%s"\n\t.globl _kEmbeddedNetEnd\n_kEmbeddedNetEnd:\n#else\n\t.section .rodata\n\t.globl kEmbeddedNet\nkEmbeddedNet:\n\t.incbin "%s"\n\t.globl kEmbeddedNetEnd\nkEmbeddedNetEnd:\n#endif\n' '$(EMBED_NET)' '$(EMBED_NET)' > $@
+	printf '#ifdef __APPLE__\n\t.const_data\n\t.globl _kEmbeddedNet\n_kEmbeddedNet:\n\t.incbin "%s"\n\t.globl _kEmbeddedNetEnd\n_kEmbeddedNetEnd:\n#else\n\t.section .rodata\n\t.globl kEmbeddedNet\nkEmbeddedNet:\n\t.incbin "%s"\n\t.globl kEmbeddedNetEnd\nkEmbeddedNetEnd:\n#endif\n#ifdef __ELF__\n\t.section .note.GNU-stack,"",%%progbits\n#endif\n' '$(EMBED_NET)' '$(EMBED_NET)' > $@
 
 $(BUILD_DIR)/net.o: $(BUILD_DIR)/net.S
 	$(CXX) $(ARCHFLAGS) $(CXXFLAGS) -c $< -o $@
