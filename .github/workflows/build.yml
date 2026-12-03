@@ -57,7 +57,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
       - run: make VERSION=${{ inputs.version || github.ref_type == 'tag' && github.ref_name || 'dev' }} -j"$(nproc)" MODE=release TIER=${{ matrix.tier }} CXX=${{ matrix.cxx }} CXXFLAGS=-static
       - if: matrix.verify
-        run: printf 'bench\nquit\n' | ./kurgan | grep -q "Nodes searched"
+        run: make -o kurgan test
       - run: cp kurgan kurgan-${{ matrix.target }}
       - uses: actions/upload-artifact@v6
         with:
@@ -98,7 +98,7 @@ jobs:
           install: make mingw-w64-ucrt-x86_64-gcc
       - run: make VERSION=${{ inputs.version || github.ref_type == 'tag' && github.ref_name || 'dev' }} -j"$(nproc)" MODE=release TIER=${{ matrix.tier }} CXX=x86_64-w64-mingw32-g++ CXXFLAGS=-static
       - if: matrix.verify
-        run: printf 'bench\nquit\n' | ./kurgan.exe | grep -q "Nodes searched"
+        run: make -o kurgan.exe test
       - run: cp kurgan.exe kurgan-${{ matrix.target }}.exe
       - uses: actions/upload-artifact@v6
         with:
@@ -129,7 +129,7 @@ jobs:
           ref: ${{ inputs.ref || github.event.pull_request.merge_commit_sha || github.sha }}
       - run: make VERSION=${{ inputs.version || github.ref_type == 'tag' && github.ref_name || 'dev' }} -j"$(sysctl -n hw.ncpu)" MODE=release TIER=${{ matrix.tier }} LTO=${{ matrix.lto }} CXXFLAGS="${{ matrix.arch }} -mmacosx-version-min=11.0"
       - if: matrix.verify == 'exec'
-        run: printf 'bench\nquit\n' | ./kurgan | grep -q "Nodes searched"
+        run: make -o kurgan test
       - if: matrix.verify == 'lipo'
         run: lipo -archs kurgan | grep -qw arm64
       - run: cp kurgan kurgan-${{ matrix.target }}
