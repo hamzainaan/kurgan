@@ -10,6 +10,7 @@ CXXFLAGS ?=
 TIER ?= native
 
 EMBED_NET := src/net.knnue
+BENCH_NODES := 521383
 
 FEATURE_DEFS := -DKURGAN_NNUE -DKURGAN_EMBEDDED_NET
 VARIANT  := $(TIER)
@@ -185,7 +186,9 @@ bench: $(EXE)
 	printf 'bench\nquit\n' | ./$(EXE)
 
 test: $(EXE)
-	printf 'perft suite\nbench\nquit\n' | ./$(EXE)
+	printf 'perft suite\nbench\nquit\n' | ./$(EXE) | tee $(BUILD_DIR)/test.log
+	grep -q '^perft suite passed' $(BUILD_DIR)/test.log
+	grep -qE '^Nodes searched: $(BENCH_NODES)[[:space:]]*$$' $(BUILD_DIR)/test.log
 
 clean:
 	rm -rf $(BUILD_DIR) $(ENGINE) $(ENGINE).exe
