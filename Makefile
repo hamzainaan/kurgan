@@ -15,6 +15,12 @@ BENCH_NODES := 521383
 FEATURE_DEFS := -DKURGAN_NNUE -DKURGAN_EMBEDDED_NET
 VARIANT  := $(TIER)
 
+STATS ?= 0
+ifeq ($(STATS),1)
+  FEATURE_DEFS += -DKURGAN_STATS
+  VARIANT := $(TIER)-stats
+endif
+
 MODE      ?= release
 SRC_DIR   := src
 BUILD_DIR := build
