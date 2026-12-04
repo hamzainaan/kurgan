@@ -569,7 +569,6 @@ namespace
         int score;
         Move move;
         int history;
-        int64_t rank;
     };
 
     // One MultiPV line of a finished root search
@@ -587,22 +586,6 @@ namespace
     constexpr int KILLER1_SCORE = 5000000;
     constexpr int KILLER2_SCORE = 4900000;
     constexpr int COUNTERMOVE_SCORE = 4800000;
-
-    int generationOrder(const Position &pos, Move m, int index)
-    {
-        if (m.isCastling())
-            return (9 << 12) | index;
-        const Square from = m.from();
-        const Square to = m.to();
-        const PieceType pt = typeOf(pos.board[from]);
-        if (pt != PAWN)
-            return ((3 + pt) << 12) | (from << 6) | to;
-        if (m.isEnPassant() || pos.board[to] != NO_PIECE)
-            return (3 << 12) | index;
-        if (m.isPromotion())
-            return (to << 2) | (QUEEN - m.promoType());
-        return (((from ^ to) == 16 ? 2 : 1) << 12) | to;
-    }
 
     // Staged move picker that yields tactical moves before quiets
     struct MovePicker
@@ -708,8 +691,7 @@ namespace
                 else
                     value = h;
 
-                const int64_t rank = static_cast<int64_t>(value) * 65536 + (65535 - generationOrder(pos, m, i));
-                moves[count] = {value, m, h, rank};
+                moves[count] = {value, m, h};
                 ++count;
             }
         }
@@ -717,12 +699,12 @@ namespace
         void selectBest()
         {
             int best = index;
-            int64_t bestRank = moves[index].rank;
+            int bestScore = moves[index].score;
             for (int j = index + 1; j < count; ++j)
-                if (moves[j].rank > bestRank)
+                if (moves[j].score > bestScore)
                 {
                     best = j;
-                    bestRank = moves[j].rank;
+                    bestScore = moves[j].score;
                 }
             if (best != index)
                 std::swap(moves[index], moves[best]);
