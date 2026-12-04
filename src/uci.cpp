@@ -345,7 +345,8 @@ namespace
         std::cout << "option name UCI_ShowRefutations type check default false" << std::endl;
         std::cout << "option name UCI_Opponent type string default <empty>" << std::endl;
         std::cout << "option name Use NNUE type check default true" << std::endl;
-        std::cout << "option name Search Stats type check default false" << std::endl;
+        if constexpr (stats::ENABLED)
+            std::cout << "option name Search Stats type check default false" << std::endl;
         std::cout << "option name Instant Moves type check default true" << std::endl;
         if (nnue::loaded())
             std::cout << "info string evaluation nnue (" << nnue::file() << ") id " << std::hex << nnue::hash()

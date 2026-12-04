@@ -125,7 +125,7 @@ void stats::clearRecords()
 
 bool stats::reporting() { return reportingEnabled; }
 
-void stats::setReporting(bool value) { reportingEnabled = value; }
+void stats::setReporting(bool value) { reportingEnabled = ENABLED && value; }
 
 std::string stats::report()
 {
@@ -135,7 +135,7 @@ std::string stats::report()
         local = records;
     }
 
-    if (local.empty())
+    if (!ENABLED || local.empty())
         return "";
 
     const Tally t = merged(local);

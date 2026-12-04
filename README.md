@@ -69,7 +69,7 @@ make
 
 That builds for the CPU you are sitting at (`TIER=native`). For a binary that has to run somewhere else, pick a tier: `make TIER=avx2`. The tiers are `baseline`, `sse42`, `avx2`, `avx512`, `neoverse` (ARM servers) and `apple` (Apple Silicon).
 
-Debug with `make MODE=debug`. PGO, if you insist: `make MODE=profile-gen bench && make MODE=profile-use`. `VERSION=3` sets the name the engine reports, and `make clean` throws everything away.
+Debug with `make MODE=debug`. PGO, if you insist: `make MODE=profile-gen bench && make MODE=profile-use`. `VERSION=3` sets the name the engine reports, `STATS=1` builds in the search counters behind the `Search Stats` option at about a percent of speed, and `make clean` throws everything away.
 
 Prebuilt binaries for Linux, Windows, macOS and Android are on the [releases page](https://github.com/hamzainaan/kurgan/releases).
 
