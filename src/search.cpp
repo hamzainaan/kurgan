@@ -1130,7 +1130,14 @@ namespace
             staticEval = staticEvalStack[ply];
         else
         {
-            rawEval = ttEval != NO_EVAL ? ttEval : evaluate::evaluate(pos);
+            if (ttEval != NO_EVAL)
+                rawEval = ttEval;
+            else
+            {
+                rawEval = evaluate::evaluate(pos);
+                if (!ttHit)
+                    tt::store(key, Move(), 0, 0, BOUND_NONE, ply, rawEval, ttPv);
+            }
             staticEval = correctedEval(pos, rawEval);
         }
         staticEvalStack[ply] = staticEval;
@@ -1219,7 +1226,8 @@ namespace
         // ProbCut follows the Xiphos implementation.
         const int probcutBeta = beta + tuned::PROBCUT_MARGIN;
         if (!pvNode && !inCheck && !mateWindow && excluded == Move() && depth >= tuned::PROBCUT_DEPTH
-            && probcutBeta < MATE_THRESHOLD && !(ttHit && ttDepth >= depth - 3 && ttScore < probcutBeta))
+            && probcutBeta < MATE_THRESHOLD
+            && !(ttBound != BOUND_NONE && ttDepth >= depth - 3 && ttScore < probcutBeta))
         {
             ++stats::current().probcutEligible;
 
@@ -1601,7 +1609,7 @@ namespace
             if (bestScore >= beta)
             {
                 ++stats::current().standPatCutoffs;
-                if (tte == nullptr)
+                if (ttBound == BOUND_NONE)
                     tt::store(key, Move(), standPat, 0, BOUND_LOWER, ply, rawEval);
                 return bestScore;
             }

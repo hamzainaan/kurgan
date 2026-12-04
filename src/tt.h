@@ -30,7 +30,7 @@ namespace tt
         // Six bits of write generation followed by two bits of bound.
         uint8_t genBound = 0;
 
-        bool empty() const { return bound() == BOUND_NONE; }
+        bool empty() const { return key == 0 && genBound == 0; }
         int depth() const { return depthPv & 127; }
         bool pv() const { return (depthPv & 128) != 0; }
         int bound() const { return genBound & 3; }

@@ -90,7 +90,7 @@ namespace
             ++stats::current().ttStoresExact;
         else if (bound == tt::BOUND_LOWER)
             ++stats::current().ttStoresLower;
-        else
+        else if (bound == tt::BOUND_UPPER)
             ++stats::current().ttStoresUpper;
 
         e.key = stored;
