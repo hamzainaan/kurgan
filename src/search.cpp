@@ -1082,7 +1082,8 @@ namespace
                 || pos.isRepetition(ply)))
             return drawScore(pos) + DRAW_JITTER - static_cast<int>(nodes & 2);
 
-        const tt::Entry *tte = excluded == Move() ? tt::probe(key) : nullptr;
+        const bool rootFiltered = ply == 0 && !excludedRootMoves.empty();
+        const tt::Entry *tte = (excluded == Move() && !rootFiltered) ? tt::probe(key) : nullptr;
         const bool ttHit = tte != nullptr;
         Move ttMove{};
         int ttScore = 0;
@@ -1514,14 +1515,14 @@ namespace
 
         if (legalMoves == 0)
         {
-            if (excluded != Move())
+            if (excluded != Move() || rootFiltered)
                 return alpha;
             const int score = inCheck ? -MATE + ply : drawScore(pos);
             tt::store(key, Move(), score, depth, BOUND_EXACT, ply, NO_EVAL, ttPv);
             return score;
         }
 
-        if (excluded == Move())
+        if (excluded == Move() && !rootFiltered)
         {
             int bound;
             if (bestScore <= originalAlpha)
