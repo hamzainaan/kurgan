@@ -32,13 +32,17 @@ namespace
     constexpr double TACTICAL_TENSION_W = 0.40;
     constexpr double TACTICAL_SWING_W = 0.35;
     constexpr double TACTICAL_INSTABILITY_W = 0.25;
-    constexpr double TACTICAL_VOLATILITY_W = 0.25;
-    constexpr double TACTICAL_GAP_W = 0.15;
+    constexpr double TACTICAL_VOLATILITY_W = 0.20;
+    constexpr double TACTICAL_GAP_W = 0.12;
     constexpr double TACTICAL_DECIDED_W = 0.30;
-    constexpr double SHADOW_GAP_SCALE = 75.0;
-    constexpr double VOLATILITY_TIME_W = 0.25;
-    constexpr double VOLATILITY_ACTIVE = 0.35;
-    constexpr int SHADOW_CLOSE_GAP = 45;
+    constexpr double SHADOW_GAP_SCALE = 60.0;
+    constexpr double VOLATILITY_TIME_W = 0.20;
+    constexpr double VOLATILITY_ACTIVE = 0.45;
+    constexpr double VOLATILITY_CALM = 0.30;
+    constexpr int SHADOW_CLOSE_GAP = 30;
+    constexpr double DOMINANT_SCALE = 0.72;
+    constexpr int DOMINANT_MIN_DEPTH = 8;
+    constexpr int DOMINANT_STABLE_ITERATIONS = 2;
     constexpr double EXTEND_THRESHOLD = 0.35;
     constexpr double EXTEND_MIN = 0.15;
     constexpr double EXTEND_MAX = 0.50;
@@ -109,6 +113,7 @@ namespace
     double observedVolatility = 0.0;
     int observedPvGap = 0;
     bool hasShadowGap = false;
+    bool shadowDominant = false;
 
     double lerp(double from, double to, double t) { return from + (to - from) * std::clamp(t, 0.0, 1.0); }
 
@@ -209,6 +214,7 @@ namespace manager
         observedVolatility = 0.0;
         observedPvGap = 0;
         hasShadowGap = false;
+        shadowDominant = false;
 
         if (inCheck)
         {
@@ -329,11 +335,22 @@ namespace manager
         observedEffort = bestMoveEffort;
     }
 
-    void observeShadow(double volatility, int pvGap, bool hasGap)
+    void observeShadow(double volatility, int pvGap, bool hasGap, bool dominant)
     {
         observedVolatility = std::clamp(volatility, 0.0, 1.0);
         observedPvGap = pvGap;
         hasShadowGap = hasGap;
+        shadowDominant = dominant;
+    }
+
+    bool shadowAllowed(double volatility)
+    {
+        const int64_t opt = baseOptimumMs.load(std::memory_order_relaxed);
+        if (opt <= 0)
+            return true;
+        if (volatility >= VOLATILITY_ACTIVE)
+            return elapsedMs() * 10 < maximumMs.load(std::memory_order_relaxed) * 9;
+        return elapsedMs() * 10 < opt * 8;
     }
 
     double tension() { return rootTension; }
@@ -410,10 +427,14 @@ namespace manager
 
         const bool shadowClose = hasShadowGap && observedPvGap <= SHADOW_CLOSE_GAP;
         const bool shadowVolatile = observedVolatility >= VOLATILITY_ACTIVE;
+        const bool dominantClear = shadowDominant && observedVolatility < VOLATILITY_CALM && depth >= DOMINANT_MIN_DEPTH
+                                   && stableIterations >= DOMINANT_STABLE_ITERATIONS;
 
         double factor = 1.0;
-        if (depth >= stopDepth && stableIterations >= EASY_ITERATIONS && swing <= EASY_SWING && !shadowClose
-            && !shadowVolatile)
+        if (dominantClear)
+            factor = DOMINANT_SCALE;
+        else if (depth >= stopDepth && stableIterations >= EASY_ITERATIONS && swing <= EASY_SWING && !shadowClose
+                 && !shadowVolatile)
             factor = EASY_SCALE;
         else
         {
