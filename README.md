@@ -54,10 +54,10 @@ Maintained in the quiet hope that it stops losing to Stockfish. It will not.
   position is tactical or the score drops.
 - Instant moves: a forced reply, or a recapture that a verification search confirms beats every
   alternative by a wide margin, is played at once like a human would (`Instant Moves` option).
-- Shadow MultiPV: even with `MultiPV` set to 1, searches the 2nd and 3rd best root lines at reduced
+- Sharp Eye: even with `MultiPV` set to 1, scouts the 2nd and 3rd best root lines at reduced
   depth, deepens them and softens root LMR when scores become volatile, promotes candidates that
-  beat PV 1 on full-depth verification, and feeds volatility/PV-gap signals into time management
-  (`Shadow MultiPV` option).
+  beat PV 1 on full-depth verification, and feeds volatility/dominance signals into time management
+  (`Sharp Eye` option).
 - UCI extras: MultiPV, pondering, searchmoves, contempt, move overhead, analysis mode, refutations.
 - Perft and a deterministic benchmark.
 - Self-play data generation (`datagen`) in bulletformat, for training the next net.
