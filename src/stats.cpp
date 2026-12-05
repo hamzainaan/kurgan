@@ -75,6 +75,10 @@ namespace
             t.evalRebuilds += s.evalRebuilds;
             t.evalRefills += s.evalRefills;
             t.evalUpdates += s.evalUpdates;
+            t.shadowSearches += s.shadowSearches;
+            t.shadowNodes += s.shadowNodes;
+            t.shadowVerifies += s.shadowVerifies;
+            t.shadowPromotions += s.shadowPromotions;
         }
         return t;
     }
@@ -191,6 +195,16 @@ std::string stats::report()
     out.unsetf(std::ios::fixed);
     out << "NNUE       eval calls " << t.evalCalls << "  rebuilds " << t.evalRebuilds << "  cached refills "
         << t.evalRefills << "  incremental updates " << t.evalUpdates << "\n";
+
+    if (t.shadowSearches > 0)
+    {
+        out.setf(std::ios::fixed);
+        out.precision(1);
+        out << "sharp eye  searches " << t.shadowSearches << "  nodes " << t.shadowNodes << " ("
+            << percent(t.shadowNodes, t.nodes) << "% of all)"
+            << "  verifies " << t.shadowVerifies << "  promotions " << t.shadowPromotions << "\n";
+        out.unsetf(std::ios::fixed);
+    }
 
     appendWorkerSummary(out, local);
     return out.str();

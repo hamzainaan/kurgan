@@ -130,6 +130,7 @@ namespace
     int hashSizeMb = 16;
     int threadCountSetting = 1;
     int multiPVSetting = 1;
+    bool sharpEyeSetting = false;
     int contemptSetting = 0;
     bool analyseMode = false;
     bool showRefutations = false;
@@ -203,6 +204,26 @@ namespace
     thread_local int partialScore = 0;
     thread_local bool partialLowerBound = false;
     thread_local int rootBestScore = 0;
+    // Shadow MultiPV searches PV #2 and PV #3 at reduced depth when MultiPV == 1.
+    constexpr int SHADOW_PV_COUNT = 2;
+    constexpr int SHADOW_MIN_DEPTH = 7;
+    constexpr int SHADOW_CALM_REDUCTION = 5;
+    constexpr int SHADOW_MOD_REDUCTION = 4;
+    constexpr int SHADOW_HIGH_REDUCTION = 3;
+    constexpr double SHADOW_MOD_VOLATILITY = 0.45;
+    constexpr double SHADOW_HIGH_VOLATILITY = 0.75;
+    constexpr int SHADOW_SWING_REF = INTERNAL_PAWN * 3 / 4;
+    constexpr int SHADOW_OSCILLATION_MIN = INTERNAL_PAWN / 6;
+    constexpr int SHADOW_FLOOR_CALM = INTERNAL_PAWN * 3 / 2;
+    constexpr int SHADOW_FLOOR_VOLATILE = INTERNAL_PAWN * 2;
+    constexpr int SHADOW_VERIFY_MARGIN = INTERNAL_PAWN / 12;
+
+    thread_local double rootVolatility = 0.0;
+    thread_local Move shadowCandidates[SHADOW_PV_COUNT]{};
+    thread_local int aspirationFails = 0;
+    thread_local int aspirationFailLows = 0;
+    thread_local bool inShadowSearch = false;
+
     // Nodes searched below each root move during the current search
     thread_local uint64_t rootMoveNodes[SQUARE_NB][SQUARE_NB];
     thread_local uint64_t rootNodesTotal = 0;
@@ -1082,7 +1103,8 @@ namespace
                 || pos.isRepetition(ply)))
             return drawScore(pos) + DRAW_JITTER - static_cast<int>(nodes & 2);
 
-        const tt::Entry *tte = excluded == Move() ? tt::probe(key) : nullptr;
+        const bool rootFiltered = ply == 0 && !excludedRootMoves.empty();
+        const tt::Entry *tte = (excluded == Move() && !rootFiltered) ? tt::probe(key) : nullptr;
         const bool ttHit = tte != nullptr;
         Move ttMove{};
         int ttScore = 0;
@@ -1115,7 +1137,7 @@ namespace
             }
         }
 
-        const bool ttPv = pvNode || (ttHit && tte->pv());
+        const bool ttPv = (!inShadowSearch && pvNode) || (ttHit && tte->pv());
 
         setContinuationRows(pos, ply);
 
@@ -1427,6 +1449,13 @@ namespace
                         r = tuned::LMR_CAPTURE_BASE - histScore / tuned::LMR_CAPHIST_DIV;
 
                     r -= checks + ttPv;
+                    if (ply == 0 && sharpEyeSetting && multiPVSetting == 1 && rootVolatility >= SHADOW_MOD_VOLATILITY)
+                    {
+                        if (m == shadowCandidates[0] || m == shadowCandidates[1])
+                            --r;
+                        else if (rootVolatility >= SHADOW_HIGH_VOLATILITY && legalMoves <= 6)
+                            --r;
+                    }
                     r = std::clamp(r, 0, std::max(0, newDepth - 1));
                 }
                 if (r > 0)
@@ -1514,14 +1543,14 @@ namespace
 
         if (legalMoves == 0)
         {
-            if (excluded != Move())
+            if (excluded != Move() || rootFiltered)
                 return alpha;
             const int score = inCheck ? -MATE + ply : drawScore(pos);
             tt::store(key, Move(), score, depth, BOUND_EXACT, ply, NO_EVAL, ttPv);
             return score;
         }
 
-        if (excluded == Move())
+        if (excluded == Move() && !rootFiltered)
         {
             int bound;
             if (bestScore <= originalAlpha)
@@ -1533,7 +1562,7 @@ namespace
 
             tt::store(key, bound == BOUND_UPPER ? Move() : bestMove, bestScore, depth, bound, ply, rawEval, ttPv);
 
-            if (!inCheck && (bound == BOUND_UPPER || !movegen::isTactical(pos, bestMove))
+            if (!inShadowSearch && !inCheck && (bound == BOUND_UPPER || !movegen::isTactical(pos, bestMove))
                 && !(bound == BOUND_LOWER && bestScore <= staticEval)
                 && !(bound == BOUND_UPPER && bestScore >= staticEval) && bestScore > -MATE_THRESHOLD
                 && bestScore < MATE_THRESHOLD)
@@ -1722,6 +1751,11 @@ namespace
 
         partialPvLength = 0;
         const bool isMain = workerId == 0 && currentMultiPV == 1;
+        if (isMain)
+        {
+            aspirationFails = 0;
+            aspirationFailLows = 0;
+        }
 
         while (true)
         {
@@ -1747,13 +1781,21 @@ namespace
                     return score;
                 }
                 if (isMain)
+                {
                     manager::rootFailing(true);
+                    ++aspirationFails;
+                    ++aspirationFailLows;
+                    if (sharpEyeSetting && multiPVSetting == 1)
+                        rootVolatility = std::max(rootVolatility, SHADOW_MOD_VOLATILITY);
+                }
                 // On a fail-low, lower alpha and tighten beta toward the score.
                 beta = (alpha + beta) / 2;
                 alpha = (score <= -MATE_THRESHOLD) ? -INF : std::max(-INF, score - delta);
             }
             else if (score >= beta)
             {
+                if (isMain)
+                    ++aspirationFails;
                 beta = (score >= MATE_THRESHOLD) ? INF : std::min(INF, score + delta);
             }
             else
@@ -1879,6 +1921,12 @@ namespace
         stats::current() = stats::Tally{};
         std::memset(rootMoveNodes, 0, sizeof(rootMoveNodes));
         rootNodesTotal = 0;
+        rootVolatility = 0.0;
+        shadowCandidates[0] = Move();
+        shadowCandidates[1] = Move();
+        aspirationFails = 0;
+        aspirationFailLows = 0;
+        inShadowSearch = false;
     }
 
     // Share of the root nodes spent below the given move
@@ -1936,7 +1984,8 @@ namespace
         return isCheckmated(probe);
     }
 
-    instant::Kind playsInstantly(Position &pos, int depth, const RootLine &line, int scoreDrop, int stableIterations)
+    instant::Kind playsInstantly(Position &pos, int depth, const RootLine &line, int scoreDrop, int stableIterations,
+                                 double volatility, int pvGap, bool hasPvGap)
     {
         if (!instantAllowed())
             return instant::Kind::NONE;
@@ -1954,7 +2003,8 @@ namespace
             return depth >= INSTANT_FORCED_DEPTH ? kind : instant::Kind::NONE;
 
         if (depth < INSTANT_RECAPTURE_DEPTH || stableIterations < INSTANT_STABLE_ITERATIONS
-            || scoreDrop > INSTANT_MAX_DROP || score >= MATE_THRESHOLD || score <= -MATE_THRESHOLD)
+            || scoreDrop > INSTANT_MAX_DROP || score >= MATE_THRESHOLD || score <= -MATE_THRESHOLD
+            || volatility >= SHADOW_MOD_VOLATILITY || (hasPvGap && pvGap < INSTANT_MARGIN))
             return instant::Kind::NONE;
 
         const double share = static_cast<double>(manager::optimumMs()) * INSTANT_TIME_SHARE;
@@ -1988,13 +2038,328 @@ namespace
         }
     }
 
+    int countRootLegalMoves(const Position &pos)
+    {
+        MoveList list;
+        movegen::generatePseudoLegalMoves(pos, list);
+        movegen::Legality legality = movegen::legality(pos);
+        int count = 0;
+        for (int i = 0; i < list.size; ++i)
+            if (inSearchMoves(list.moves[i]) && movegen::isLegal(pos, list.moves[i], legality))
+                ++count;
+        return count;
+    }
+
+    int scoreSwing(int current, int previous)
+    {
+        const bool curMate = current >= MATE_THRESHOLD || current <= -MATE_THRESHOLD;
+        const bool prevMate = previous >= MATE_THRESHOLD || previous <= -MATE_THRESHOLD;
+        if (curMate && prevMate)
+            return (current > 0) == (previous > 0) ? 0 : SHADOW_SWING_REF * 2;
+        if (curMate != prevMate)
+            return SHADOW_SWING_REF * 2;
+        return std::abs(current - previous);
+    }
+
+    // Single-pass bounded search for a reduced-depth shadow PV line.
+    // Fails low cheaply when no rival reaches minAlpha, or fails high above PV #1.
+    int shadowSearch(Position &pos, int depth, int minAlpha, int pv1Score)
+    {
+        const int cap = std::max(pv1Score, minAlpha);
+        const int beta = cap >= MATE_THRESHOLD ? INF : std::min(INF, cap + 64);
+        inShadowSearch = true;
+        const int score = alphaBeta(pos, depth, minAlpha, beta, 0, true, false);
+        inShadowSearch = false;
+        return score;
+    }
+
+    // Verifies a promising shadow candidate at full depth; promotes it if it beats PV #1.
+    bool verifyRootMove(Position &pos, int depth, Move candMove, int pv1Score, RootLine &promoted)
+    {
+        const uint64_t nodesBefore = nodes;
+        ++stats::current().shadowVerifies;
+
+        rootDepth = depth;
+        seldepth = 0;
+
+        const int extension = givesCheck(pos, candMove) ? 1 : 0;
+        const int newDepth = depth - 1 + extension;
+
+        pos.doMove(candMove, true);
+        moveStack[1] = candMove;
+        doubleExtensions[1] = 0;
+
+        int score = -alphaBeta(pos, newDepth, -pv1Score - 1, -pv1Score, 1, false, true);
+        if (!stopFlag.load(std::memory_order_relaxed) && score > pv1Score)
+            score = -alphaBeta(pos, newDepth, -INF, -pv1Score, 1, true, false);
+
+        pos.undoMove(candMove);
+
+        const uint64_t spent = nodes - nodesBefore;
+        stats::current().shadowNodes += spent;
+
+        if (stopFlag.load(std::memory_order_relaxed) || score <= pv1Score)
+            return false;
+
+        rootMoveNodes[candMove.from()][candMove.to()] += spent;
+        rootNodesTotal += spent;
+
+        promoted.move = candMove;
+        promoted.score = score;
+        promoted.seldepth = seldepth;
+        promoted.pv[0] = candMove;
+        int length = 1;
+        for (int i = 1; i < pvLength[1] && length < MAX_PLY; ++i)
+            promoted.pv[length++] = pvTable[1][i];
+        promoted.pvLength = extendPVFromTT(pos, promoted.pv, length);
+        return true;
+    }
+
+    // Tracks score volatility and runs reduced-depth PV #2 / PV #3 searches when MultiPV == 1.
+    struct ShadowTracker
+    {
+        double swingEma = 0.0;
+        double flipEma = 0.0;
+        double volatility = 0.0;
+        int prevDelta = 0;
+        bool hasPrevDelta = false;
+        Move prevBestMove{};
+        Move prevMoves[SHADOW_PV_COUNT]{};
+        int prevScores[SHADOW_PV_COUNT]{};
+        bool hasPrev[SHADOW_PV_COUNT]{};
+        int lastShadowJump = 0;
+        int lastPvGap = 0;
+        bool hasLastPvGap = false;
+        bool dominant = false;
+        int lastCalmDepth = 0;
+        Move lastCalmPV1{};
+
+        void updateFromPV1(int depth, Move bestMove, int score, int prevScore)
+        {
+            int swing = 0;
+            bool oscillated = false;
+            bool flipped = false;
+
+            if (depth >= 2)
+            {
+                swing = scoreSwing(score, prevScore);
+                swingEma = 0.6 * static_cast<double>(swing) + 0.4 * swingEma;
+
+                const int delta = score - prevScore;
+                const bool nonMate = score > -MATE_THRESHOLD && score < MATE_THRESHOLD && prevScore > -MATE_THRESHOLD
+                                     && prevScore < MATE_THRESHOLD;
+                if (nonMate && hasPrevDelta && std::abs(delta) >= SHADOW_OSCILLATION_MIN
+                    && std::abs(prevDelta) >= SHADOW_OSCILLATION_MIN && ((delta > 0) != (prevDelta > 0)))
+                    oscillated = true;
+                if (nonMate)
+                {
+                    prevDelta = delta;
+                    hasPrevDelta = true;
+                }
+                else
+                    hasPrevDelta = false;
+
+                flipped = bestMove != Move() && prevBestMove != Move() && bestMove != prevBestMove;
+            }
+
+            prevBestMove = bestMove;
+            flipEma = flipped ? std::min(1.0, flipEma * 0.5 + 0.65) : flipEma * 0.6;
+
+            const double swingTerm =
+                std::min(1.0, std::max(static_cast<double>(swing), swingEma) / static_cast<double>(SHADOW_SWING_REF));
+            const double aspTerm = std::min(1.0, 0.35 * static_cast<double>(aspirationFails)
+                                                     + 0.25 * static_cast<double>(aspirationFailLows));
+            const double shadowTerm =
+                std::min(1.0, static_cast<double>(lastShadowJump) / static_cast<double>(SHADOW_SWING_REF));
+            const double oscTerm = oscillated ? 0.30 : 0.0;
+            const double tensionTerm =
+                (swing >= SHADOW_OSCILLATION_MIN || aspirationFails > 0) ? 0.10 * manager::tension() : 0.0;
+            const double flipWeight = swing >= SHADOW_OSCILLATION_MIN ? 0.20 : 0.10;
+
+            volatility = std::clamp(0.40 * swingTerm + 0.25 * aspTerm + flipWeight * flipEma + 0.20 * shadowTerm
+                                        + tensionTerm + oscTerm,
+                                    0.0, 1.0);
+            rootVolatility = volatility;
+        }
+
+        int shadowDepthFor(int depth) const
+        {
+            if (volatility >= SHADOW_HIGH_VOLATILITY)
+                return std::max(2, std::min(depth - SHADOW_HIGH_REDUCTION, (depth * 3) / 4));
+            if (volatility >= SHADOW_MOD_VOLATILITY)
+                return std::max(2, std::min(depth - SHADOW_MOD_REDUCTION, (depth * 2) / 3));
+            return std::max(2, std::min(depth - SHADOW_CALM_REDUCTION, depth / 2 + 1));
+        }
+
+        bool findPrevScore(Move m, int &outScore) const
+        {
+            for (int i = 0; i < SHADOW_PV_COUNT; ++i)
+                if (hasPrev[i] && prevMoves[i] == m)
+                {
+                    outScore = prevScores[i];
+                    return true;
+                }
+            return false;
+        }
+
+        void run(Position &pos, int depth, int rootLegalMoves, RootLine &pv1)
+        {
+            if (depth < SHADOW_MIN_DEPTH || rootLegalMoves < 2 || pv1.move == Move() || pv1.score >= MATE_THRESHOLD
+                || stopFlag.load(std::memory_order_relaxed) || !manager::shadowAllowed(volatility))
+                return;
+
+            const int shadowDepth = shadowDepthFor(depth);
+            const bool calm = volatility < SHADOW_MOD_VOLATILITY;
+            if (calm && shadowDepth == lastCalmDepth && pv1.move == lastCalmPV1)
+                return;
+
+            const int targetShadows = std::min(SHADOW_PV_COUNT, rootLegalMoves - 1);
+
+            const bool savedRefutation = refutationSent;
+            const int savedSeldepth = pv1.seldepth;
+            refutationSent = true;
+
+            Move iterMoves[SHADOW_PV_COUNT]{};
+            int iterScores[SHADOW_PV_COUNT]{};
+            int iterCount = 0;
+            bool failedLowAll = false;
+            int appliedFloor = SHADOW_FLOOR_CALM;
+
+            for (int s = 0; s < targetShadows; ++s)
+            {
+                if (stopFlag.load(std::memory_order_relaxed))
+                    break;
+
+                const int floor = volatility >= SHADOW_MOD_VOLATILITY ? SHADOW_FLOOR_VOLATILE : SHADOW_FLOOR_CALM;
+                appliedFloor = floor;
+                const int minAlpha =
+                    pv1.score <= -MATE_THRESHOLD ? -MATE_THRESHOLD : std::max(-MATE_THRESHOLD, pv1.score - floor);
+
+                const int lineDepth = std::max(2, shadowDepth - s);
+                currentMultiPV = s + 2;
+                rootDepth = lineDepth;
+                seldepth = 0;
+
+                const uint64_t startNodes = nodes;
+                const int candScore = shadowSearch(pos, lineDepth, minAlpha, pv1.score);
+                stats::current().shadowNodes += nodes - startNodes;
+                ++stats::current().shadowSearches;
+
+                if (stopFlag.load(std::memory_order_relaxed))
+                    break;
+
+                if (candScore <= minAlpha || pvLength[0] <= 0)
+                {
+                    if (s == 0)
+                        failedLowAll = true;
+                    break;
+                }
+
+                const Move candMove = pvTable[0][0];
+                excludedRootMoves.push_back(candMove);
+
+                const int slot = iterCount++;
+                iterMoves[slot] = candMove;
+                iterScores[slot] = candScore;
+
+                const bool beatsPV1 = candScore > pv1.score;
+                const bool tiedAndVolatile = volatility >= SHADOW_HIGH_VOLATILITY && pv1.score < MATE_THRESHOLD
+                                             && candScore >= pv1.score - SHADOW_VERIFY_MARGIN;
+                if (beatsPV1 || tiedAndVolatile)
+                {
+                    RootLine promoted;
+                    if (verifyRootMove(pos, depth, candMove, pv1.score, promoted))
+                    {
+                        ++stats::current().shadowPromotions;
+
+                        // Demote the previous PV #1 into this shadow slot.
+                        iterMoves[slot] = pv1.move;
+                        iterScores[slot] = pv1.score;
+                        pv1 = promoted;
+                        prevBestMove = pv1.move;
+
+                        tt::store(pos.zobristKey, pv1.move, pv1.score, depth, BOUND_EXACT, 0, NO_EVAL, true);
+
+                        volatility = std::min(1.0, volatility + 0.35);
+                        rootVolatility = volatility;
+
+                        if (mateGoal > 0 && pv1.score >= MATE_THRESHOLD && (MATE - pv1.score + 1) / 2 <= mateGoal)
+                        {
+                            stopFlag.store(true, std::memory_order_relaxed);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            currentMultiPV = 1;
+            rootDepth = depth;
+            refutationSent = savedRefutation;
+            seldepth = pv1.seldepth > 0 ? pv1.seldepth : savedSeldepth;
+
+            if (failedLowAll)
+            {
+                for (int i = 0; i < SHADOW_PV_COUNT; ++i)
+                {
+                    shadowCandidates[i] = Move();
+                    prevMoves[i] = Move();
+                    hasPrev[i] = false;
+                }
+                lastShadowJump = 0;
+                lastPvGap = appliedFloor;
+                hasLastPvGap = true;
+                dominant = true;
+                lastCalmDepth = calm ? shadowDepth : 0;
+                lastCalmPV1 = calm ? pv1.move : Move();
+                return;
+            }
+
+            if (iterCount == 0)
+                return;
+
+            int maxJump = 0;
+            int bestShadowScore = -INF;
+            for (int i = 0; i < SHADOW_PV_COUNT; ++i)
+            {
+                if (i < iterCount)
+                {
+                    int prevSc = 0;
+                    if (findPrevScore(iterMoves[i], prevSc))
+                        maxJump = std::max(maxJump, scoreSwing(iterScores[i], prevSc));
+                    else if (hasPrev[i])
+                        maxJump = std::max(maxJump, scoreSwing(iterScores[i], prevScores[i]));
+
+                    bestShadowScore = std::max(bestShadowScore, iterScores[i]);
+                    shadowCandidates[i] = iterMoves[i];
+                    prevMoves[i] = iterMoves[i];
+                    prevScores[i] = iterScores[i];
+                    hasPrev[i] = true;
+                }
+                else
+                {
+                    shadowCandidates[i] = Move();
+                    prevMoves[i] = Move();
+                    hasPrev[i] = false;
+                }
+            }
+
+            lastShadowJump = maxJump;
+            lastPvGap = pv1.score - bestShadowScore;
+            hasLastPvGap = true;
+            dominant = false;
+            lastCalmDepth = calm ? shadowDepth : 0;
+            lastCalmPV1 = calm ? pv1.move : Move();
+        }
+    };
+
     // Deepens the search one ply at a time and applies the time rules per iteration
     void iterativeDeepening(Position &pos)
     {
         resetWorkerState();
 
         // Checkmate or stalemate at the root leaves nothing to search.
-        const bool rootHasLegalMove = firstLegalMove(pos) != Move();
+        const int rootLegalMoves = countRootLegalMoves(pos);
+        const bool rootHasLegalMove = rootLegalMoves > 0;
 
         const bool isMain = (workerId == 0);
 
@@ -2027,6 +2392,7 @@ namespace
         Move stableMove{};
         int stableIterations = 0;
         int scoreDrop = 0;
+        ShadowTracker shadow;
 
         for (int depth = 1; depth <= maxDepth; ++depth)
         {
@@ -2095,6 +2461,13 @@ namespace
             {
                 sortRootLines(lines, lineCount);
 
+                if (isMain && sharpEyeSetting && multiPVSetting == 1 && !stoppedIteration)
+                {
+                    shadow.updateFromPV1(depth, lines[0].move, lines[0].score, previousScore);
+                    shadow.run(pos, depth, rootLegalMoves, lines[0]);
+                    manager::observeShadow(shadow.volatility, shadow.lastPvGap, shadow.hasLastPvGap, shadow.dominant);
+                }
+
                 scoreDrop = previousScore - lines[0].score;
                 previousScore = lines[0].score;
                 lastCompletedScore = lines[0].score;
@@ -2153,7 +2526,8 @@ namespace
                 manager::observe(previousScore, scoreDrop, stableIterations, rootMoveEffort(iterationBest));
 
                 const instant::Kind instantKind =
-                    lineCount > 0 ? playsInstantly(pos, depth, lines[0], scoreDrop, stableIterations)
+                    lineCount > 0 ? playsInstantly(pos, depth, lines[0], scoreDrop, stableIterations, shadow.volatility,
+                                                   shadow.lastPvGap, shadow.hasLastPvGap)
                                   : instant::Kind::NONE;
                 if (instantKind != instant::Kind::NONE)
                 {
@@ -2405,6 +2779,10 @@ int search::threadCount() { return threadCountSetting; }
 int search::maxThreadCount() { return hardwareThreads(); }
 
 void search::setMultiPV(int value) { multiPVSetting = clampOption("MultiPV", value, MULTIPV_MIN, MULTIPV_MAX); }
+
+void search::setSharpEye(bool enabled) { sharpEyeSetting = enabled; }
+
+bool search::sharpEye() { return sharpEyeSetting; }
 
 void search::setContempt(int value)
 {

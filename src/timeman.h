@@ -17,6 +17,12 @@ namespace manager
 
     // Supplies the latest score stability data for time decisions.
     void observe(int score, int scoreDrop, int stableIterations, double bestMoveEffort);
+    // Supplies shadow MultiPV volatility, PV1-PV2 score gap, and whether PV1 dominates.
+    void observeShadow(double volatility, int pvGap, bool hasGap, bool dominant = false);
+    // True when enough clock remains to justify shadow MultiPV work at this iteration.
+    bool shadowAllowed(double volatility);
+    // Tactical tension sampled at the root in [0, 1].
+    double tension();
 
     // Extends the deadline for a tactical position and reports success.
     bool extend();

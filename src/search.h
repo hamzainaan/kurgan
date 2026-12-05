@@ -79,6 +79,8 @@ namespace search
     void setHashSize(int megabytes);
     void setThreads(int count);
     void setMultiPV(int value);
+    void setSharpEye(bool enabled);
+    bool sharpEye();
     void setContempt(int value);
     void setAnalyseMode(bool enabled);
     void setShowRefutations(bool enabled);

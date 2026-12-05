@@ -335,6 +335,7 @@ namespace
         std::cout << "option name Clear Hash type button" << std::endl;
         std::cout << "option name MultiPV type spin default 1 min " << search::MULTIPV_MIN << " max "
                   << search::MULTIPV_MAX << std::endl;
+        std::cout << "option name Sharp Eye type check default false" << std::endl;
         std::cout << "option name Ponder type check default false" << std::endl;
         std::cout << "option name Contempt type spin default 0 min " << search::CONTEMPT_MIN << " max "
                   << search::CONTEMPT_MAX << std::endl;
@@ -407,6 +408,8 @@ namespace
                 movegen::setChess960(checkValue(value));
             else if (key == "multipv")
                 search::setMultiPV(std::stoi(value));
+            else if (key == "sharp eye")
+                search::setSharpEye(checkValue(value));
             else if (key == "contempt")
                 search::setContempt(std::stoi(value));
             else if (key == "uci_analysemode")
