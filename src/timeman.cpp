@@ -32,7 +32,13 @@ namespace
     constexpr double TACTICAL_TENSION_W = 0.40;
     constexpr double TACTICAL_SWING_W = 0.35;
     constexpr double TACTICAL_INSTABILITY_W = 0.25;
+    constexpr double TACTICAL_VOLATILITY_W = 0.25;
+    constexpr double TACTICAL_GAP_W = 0.15;
     constexpr double TACTICAL_DECIDED_W = 0.30;
+    constexpr double SHADOW_GAP_SCALE = 75.0;
+    constexpr double VOLATILITY_TIME_W = 0.25;
+    constexpr double VOLATILITY_ACTIVE = 0.35;
+    constexpr int SHADOW_CLOSE_GAP = 45;
     constexpr double EXTEND_THRESHOLD = 0.35;
     constexpr double EXTEND_MIN = 0.15;
     constexpr double EXTEND_MAX = 0.50;
@@ -100,6 +106,9 @@ namespace
     int observedSwing = 0;
     int observedStable = 0;
     double observedEffort = 0.0;
+    double observedVolatility = 0.0;
+    int observedPvGap = 0;
+    bool hasShadowGap = false;
 
     double lerp(double from, double to, double t) { return from + (to - from) * std::clamp(t, 0.0, 1.0); }
 
@@ -139,9 +148,11 @@ namespace
         const double swingTerm = std::min(1.0, observedSwing / SWING_SCALE);
         const double instability = 1.0 - std::min(1.0, observedStable / STABLE_ITERATIONS);
         const double decided = std::min(1.0, decidedScore / DECIDED_SCORE);
+        const double gapTerm = hasShadowGap ? 1.0 - std::min(1.0, std::max(0, observedPvGap) / SHADOW_GAP_SCALE) : 0.0;
 
         return std::clamp(TACTICAL_TENSION_W * rootTension + TACTICAL_SWING_W * swingTerm
-                              + TACTICAL_INSTABILITY_W * instability - TACTICAL_DECIDED_W * decided,
+                              + TACTICAL_INSTABILITY_W * instability + TACTICAL_VOLATILITY_W * observedVolatility
+                              + TACTICAL_GAP_W * gapTerm - TACTICAL_DECIDED_W * decided,
                           0.0, 1.0);
     }
 
@@ -195,6 +206,9 @@ namespace manager
         observedSwing = 0;
         observedStable = 0;
         observedEffort = 0.0;
+        observedVolatility = 0.0;
+        observedPvGap = 0;
+        hasShadowGap = false;
 
         if (inCheck)
         {
@@ -315,6 +329,15 @@ namespace manager
         observedEffort = bestMoveEffort;
     }
 
+    void observeShadow(double volatility, int pvGap, bool hasGap)
+    {
+        observedVolatility = std::clamp(volatility, 0.0, 1.0);
+        observedPvGap = pvGap;
+        hasShadowGap = hasGap;
+    }
+
+    double tension() { return rootTension; }
+
     bool extend()
     {
         const double tactical = tacticality();
@@ -385,8 +408,12 @@ namespace manager
         const int stopDepth =
             std::max(easyStopDepth.load(std::memory_order_relaxed), previousDepth - DEPTH_ANCHOR_SLACK);
 
+        const bool shadowClose = hasShadowGap && observedPvGap <= SHADOW_CLOSE_GAP;
+        const bool shadowVolatile = observedVolatility >= VOLATILITY_ACTIVE;
+
         double factor = 1.0;
-        if (depth >= stopDepth && stableIterations >= EASY_ITERATIONS && swing <= EASY_SWING)
+        if (depth >= stopDepth && stableIterations >= EASY_ITERATIONS && swing <= EASY_SWING && !shadowClose
+            && !shadowVolatile)
             factor = EASY_SCALE;
         else
         {
@@ -394,6 +421,8 @@ namespace manager
                 factor *= UNSTABLE_SCALE;
             if (scoreDrop > 0)
                 factor *= 1.0 + FALLING_W * std::min(1.0, scoreDrop / FALLING_SCALE);
+            if (shadowVolatile)
+                factor *= 1.0 + VOLATILITY_TIME_W * observedVolatility;
         }
 
         factor *= effortScale();
