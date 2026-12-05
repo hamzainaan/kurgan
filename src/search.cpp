@@ -130,7 +130,7 @@ namespace
     int hashSizeMb = 16;
     int threadCountSetting = 1;
     int multiPVSetting = 1;
-    bool shadowMultiPVSetting = true;
+    bool sharpEyeSetting = false;
     int contemptSetting = 0;
     bool analyseMode = false;
     bool showRefutations = false;
@@ -222,6 +222,7 @@ namespace
     thread_local Move shadowCandidates[SHADOW_PV_COUNT]{};
     thread_local int aspirationFails = 0;
     thread_local int aspirationFailLows = 0;
+    thread_local bool inShadowSearch = false;
 
     // Nodes searched below each root move during the current search
     thread_local uint64_t rootMoveNodes[SQUARE_NB][SQUARE_NB];
@@ -1136,7 +1137,7 @@ namespace
             }
         }
 
-        const bool ttPv = pvNode || (ttHit && tte->pv());
+        const bool ttPv = (!inShadowSearch && pvNode) || (ttHit && tte->pv());
 
         setContinuationRows(pos, ply);
 
@@ -1448,7 +1449,7 @@ namespace
                         r = tuned::LMR_CAPTURE_BASE - histScore / tuned::LMR_CAPHIST_DIV;
 
                     r -= checks + ttPv;
-                    if (ply == 0 && shadowMultiPVSetting && multiPVSetting == 1)
+                    if (ply == 0 && sharpEyeSetting && multiPVSetting == 1 && rootVolatility >= SHADOW_MOD_VOLATILITY)
                     {
                         if (m == shadowCandidates[0] || m == shadowCandidates[1])
                             --r;
@@ -1561,7 +1562,7 @@ namespace
 
             tt::store(key, bound == BOUND_UPPER ? Move() : bestMove, bestScore, depth, bound, ply, rawEval, ttPv);
 
-            if (!inCheck && (bound == BOUND_UPPER || !movegen::isTactical(pos, bestMove))
+            if (!inShadowSearch && !inCheck && (bound == BOUND_UPPER || !movegen::isTactical(pos, bestMove))
                 && !(bound == BOUND_LOWER && bestScore <= staticEval)
                 && !(bound == BOUND_UPPER && bestScore >= staticEval) && bestScore > -MATE_THRESHOLD
                 && bestScore < MATE_THRESHOLD)
@@ -1784,7 +1785,7 @@ namespace
                     manager::rootFailing(true);
                     ++aspirationFails;
                     ++aspirationFailLows;
-                    if (shadowMultiPVSetting && multiPVSetting == 1)
+                    if (sharpEyeSetting && multiPVSetting == 1)
                         rootVolatility = std::max(rootVolatility, SHADOW_MOD_VOLATILITY);
                 }
                 // On a fail-low, lower alpha and tighten beta toward the score.
@@ -1925,6 +1926,7 @@ namespace
         shadowCandidates[1] = Move();
         aspirationFails = 0;
         aspirationFailLows = 0;
+        inShadowSearch = false;
     }
 
     // Share of the root nodes spent below the given move
@@ -2065,7 +2067,10 @@ namespace
     {
         const int cap = std::max(pv1Score, minAlpha);
         const int beta = cap >= MATE_THRESHOLD ? INF : std::min(INF, cap + 64);
-        return alphaBeta(pos, depth, minAlpha, beta, 0, true, false);
+        inShadowSearch = true;
+        const int score = alphaBeta(pos, depth, minAlpha, beta, 0, true, false);
+        inShadowSearch = false;
+        return score;
     }
 
     // Verifies a promising shadow candidate at full depth; promotes it if it beats PV #1.
@@ -2126,6 +2131,8 @@ namespace
         int lastPvGap = 0;
         bool hasLastPvGap = false;
         bool dominant = false;
+        int lastCalmDepth = 0;
+        Move lastCalmPV1{};
 
         void updateFromPV1(int depth, Move bestMove, int score, int prevScore)
         {
@@ -2175,13 +2182,13 @@ namespace
             rootVolatility = volatility;
         }
 
-        int reduction() const
+        int shadowDepthFor(int depth) const
         {
             if (volatility >= SHADOW_HIGH_VOLATILITY)
-                return SHADOW_HIGH_REDUCTION;
+                return std::max(2, std::min(depth - SHADOW_HIGH_REDUCTION, (depth * 3) / 4));
             if (volatility >= SHADOW_MOD_VOLATILITY)
-                return SHADOW_MOD_REDUCTION;
-            return SHADOW_CALM_REDUCTION;
+                return std::max(2, std::min(depth - SHADOW_MOD_REDUCTION, (depth * 2) / 3));
+            return std::max(2, std::min(depth - SHADOW_CALM_REDUCTION, depth / 2 + 1));
         }
 
         bool findPrevScore(Move m, int &outScore) const
@@ -2201,7 +2208,11 @@ namespace
                 || stopFlag.load(std::memory_order_relaxed) || !manager::shadowAllowed(volatility))
                 return;
 
-            const int shadowDepth = std::max(2, depth - reduction());
+            const int shadowDepth = shadowDepthFor(depth);
+            const bool calm = volatility < SHADOW_MOD_VOLATILITY;
+            if (calm && shadowDepth == lastCalmDepth && pv1.move == lastCalmPV1)
+                return;
+
             const int targetShadows = std::min(SHADOW_PV_COUNT, rootLegalMoves - 1);
 
             const bool savedRefutation = refutationSent;
@@ -2298,6 +2309,8 @@ namespace
                 lastPvGap = appliedFloor;
                 hasLastPvGap = true;
                 dominant = true;
+                lastCalmDepth = calm ? shadowDepth : 0;
+                lastCalmPV1 = calm ? pv1.move : Move();
                 return;
             }
 
@@ -2334,6 +2347,8 @@ namespace
             lastPvGap = pv1.score - bestShadowScore;
             hasLastPvGap = true;
             dominant = false;
+            lastCalmDepth = calm ? shadowDepth : 0;
+            lastCalmPV1 = calm ? pv1.move : Move();
         }
     };
 
@@ -2446,7 +2461,7 @@ namespace
             {
                 sortRootLines(lines, lineCount);
 
-                if (isMain && shadowMultiPVSetting && multiPVSetting == 1 && !stoppedIteration)
+                if (isMain && sharpEyeSetting && multiPVSetting == 1 && !stoppedIteration)
                 {
                     shadow.updateFromPV1(depth, lines[0].move, lines[0].score, previousScore);
                     shadow.run(pos, depth, rootLegalMoves, lines[0]);
@@ -2765,9 +2780,9 @@ int search::maxThreadCount() { return hardwareThreads(); }
 
 void search::setMultiPV(int value) { multiPVSetting = clampOption("MultiPV", value, MULTIPV_MIN, MULTIPV_MAX); }
 
-void search::setShadowMultiPV(bool enabled) { shadowMultiPVSetting = enabled; }
+void search::setSharpEye(bool enabled) { sharpEyeSetting = enabled; }
 
-bool search::shadowMultiPV() { return shadowMultiPVSetting; }
+bool search::sharpEye() { return sharpEyeSetting; }
 
 void search::setContempt(int value)
 {

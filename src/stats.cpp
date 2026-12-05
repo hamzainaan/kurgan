@@ -200,7 +200,7 @@ std::string stats::report()
     {
         out.setf(std::ios::fixed);
         out.precision(1);
-        out << "shadow PV  searches " << t.shadowSearches << "  nodes " << t.shadowNodes << " ("
+        out << "sharp eye  searches " << t.shadowSearches << "  nodes " << t.shadowNodes << " ("
             << percent(t.shadowNodes, t.nodes) << "% of all)"
             << "  verifies " << t.shadowVerifies << "  promotions " << t.shadowPromotions << "\n";
         out.unsetf(std::ios::fixed);
