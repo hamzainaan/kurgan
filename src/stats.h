@@ -72,6 +72,11 @@ namespace stats
         Counter evalRebuilds{}; // Half accumulators rebuilt from scratch.
         Counter evalRefills{}; // Half accumulators refilled from the king cache.
         Counter evalUpdates{}; // Feature rows applied incrementally.
+
+        Counter shadowSearches{};
+        Counter shadowNodes{};
+        Counter shadowVerifies{};
+        Counter shadowPromotions{};
     };
 
     // Returns the calling thread's counters.
