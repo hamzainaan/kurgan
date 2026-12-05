@@ -88,6 +88,7 @@ namespace
     std::atomic<int64_t> baseOptimumMs{0};
     std::atomic<int64_t> maximumMs{0};
     std::atomic<int64_t> ceilingMs{0};
+    std::atomic<int64_t> fixedTimeMs{0};
     std::atomic<int> extensionsUsed{0};
     std::atomic<double> extendMax{EXTEND_MAX};
     std::atomic<bool> failingLow{false};
@@ -241,6 +242,7 @@ namespace manager
         baseOptimumMs.store(0, std::memory_order_relaxed);
         maximumMs.store(0, std::memory_order_relaxed);
         ceilingMs.store(0, std::memory_order_relaxed);
+        fixedTimeMs.store(0, std::memory_order_relaxed);
         extendMax.store(EXTEND_MAX, std::memory_order_relaxed);
         failingLow.store(false, std::memory_order_relaxed);
         easyStopDepth.store(0, std::memory_order_relaxed);
@@ -254,7 +256,9 @@ namespace manager
 
         if (limits.movetime > 0)
         {
-            setDeadline(start + std::chrono::milliseconds(std::max<int64_t>(1, limits.movetime - moveOverheadMs)));
+            const int64_t budget = std::max<int64_t>(1, limits.movetime - moveOverheadMs);
+            fixedTimeMs.store(budget, std::memory_order_relaxed);
+            setDeadline(start + std::chrono::milliseconds(budget));
         }
         else if (limits.wtime > 0 || limits.btime > 0)
         {
@@ -346,11 +350,21 @@ namespace manager
     bool shadowAllowed(double volatility)
     {
         const int64_t opt = baseOptimumMs.load(std::memory_order_relaxed);
-        if (opt <= 0)
-            return true;
-        if (volatility >= VOLATILITY_ACTIVE)
-            return elapsedMs() * 10 < maximumMs.load(std::memory_order_relaxed) * 9;
-        return elapsedMs() * 10 < opt * 8;
+        if (opt > 0)
+        {
+            if (volatility >= VOLATILITY_ACTIVE)
+                return elapsedMs() * 10 < maximumMs.load(std::memory_order_relaxed) * 9;
+            return elapsedMs() * 10 < opt * 8;
+        }
+
+        const int64_t fixed = fixedTimeMs.load(std::memory_order_relaxed);
+        if (fixed > 0)
+        {
+            const int64_t share = volatility >= VOLATILITY_ACTIVE ? 7 : 5;
+            return elapsedMs() * 10 < fixed * share;
+        }
+
+        return true;
     }
 
     double tension() { return rootTension; }
