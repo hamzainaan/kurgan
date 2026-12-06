@@ -65,7 +65,7 @@ Maintained in the quiet hope that it stops losing to Stockfish. It will not.
 
 ## Build
 
-Needs a C++23 compiler, g++ or clang++. The net is linked into the binary with `.incbin`, so MSVC is out; on Windows, MSYS2 with MinGW g++ works.
+Needs a C++23 compiler, g++ or clang++. The net is linked into the binary with `.incbin`, so MSVC is out; on Windows, MinGW g++ works, either from an MSYS2 shell or with `make` (GNU make 4.0+) run straight from PowerShell or cmd.
 
 ```
 make
