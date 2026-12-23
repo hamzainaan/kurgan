@@ -143,8 +143,6 @@ void tt::clear()
     generation = (generation + CLEAR_GENERATION_STEP) & 63;
 }
 
-bool tt::allocated() { return table != nullptr; }
-
 void tt::newSearch() { generation = (generation + 1) & 63; }
 
 void tt::prefetch(uint64_t key)

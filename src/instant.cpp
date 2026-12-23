@@ -48,10 +48,7 @@ namespace
 
     bool winsMaterial(const Position &root, Move m)
     {
-        if (m.isCastling())
-            return false;
-        const bool tactical = m.isPromotion() || m.isEnPassant() || root.board[m.to()] != NO_PIECE;
-        return tactical && see::ge(root, m, WINNING_GAIN);
+        return movegen::isTactical(root, m) && see::ge(root, m, WINNING_GAIN);
     }
 }
 

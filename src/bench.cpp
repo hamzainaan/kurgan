@@ -36,7 +36,7 @@ void bench::run(int depth)
     if (depth <= 0)
         depth = DEFAULT_DEPTH;
 
-    const int savedThreads = search::threadSetting();
+    const int savedThreads = search::threadCount();
     const int savedHash = search::hashSize();
 
     search::setThreads(1);

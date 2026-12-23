@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -47,19 +48,8 @@ namespace
     // Parses a whole token as an integer
     bool parseInteger(const std::string &token, int &value)
     {
-        try
-        {
-            size_t used = 0;
-            const int parsed = std::stoi(token, &used);
-            if (used != token.size())
-                return false;
-            value = parsed;
-            return true;
-        }
-        catch (const std::exception &)
-        {
-            return false;
-        }
+        const char *end = token.data() + token.size();
+        return std::from_chars(token.data(), end, value) == std::from_chars_result{end, std::errc{}};
     }
 
     // Detects the tokens that end a searchmoves list

@@ -10,35 +10,8 @@ namespace
 {
     Piece charToPiece(char c)
     {
-        switch (c)
-        {
-        case 'P':
-            return W_PAWN;
-        case 'N':
-            return W_KNIGHT;
-        case 'B':
-            return W_BISHOP;
-        case 'R':
-            return W_ROOK;
-        case 'Q':
-            return W_QUEEN;
-        case 'K':
-            return W_KING;
-        case 'p':
-            return B_PAWN;
-        case 'n':
-            return B_KNIGHT;
-        case 'b':
-            return B_BISHOP;
-        case 'r':
-            return B_ROOK;
-        case 'q':
-            return B_QUEEN;
-        case 'k':
-            return B_KING;
-        default:
-            return NO_PIECE;
-        }
+        const size_t at = std::string_view(".PNBRQK..pnbrqk").find(c);
+        return at == std::string_view::npos || c == '.' ? NO_PIECE : static_cast<Piece>(at);
     }
 
     char pieceToChar(Piece p)

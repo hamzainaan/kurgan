@@ -55,7 +55,6 @@ namespace tt
     void resize(size_t megabytes);
     // Invalidates every entry by changing the key salt and generation
     void clear();
-    bool allocated();
     // Ages the table for a new search
     void newSearch();
 
