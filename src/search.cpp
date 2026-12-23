@@ -81,18 +81,14 @@ namespace
     // UCI option names are case insensitive.
     bool sameOptionName(const std::string &a, const std::string &b)
     {
-        if (a.size() != b.size())
-            return false;
-        for (size_t i = 0; i < a.size(); ++i)
-            if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-                return false;
-        return true;
+        return std::ranges::equal(
+            a, b, {}, [](unsigned char c) { return std::tolower(c); }, [](unsigned char c) { return std::tolower(c); });
     }
 
     constexpr int MATE = tt::MATE;
     constexpr int MATE_THRESHOLD = tt::MATE_THRESHOLD;
     // Internal pawn value used to convert scores to UCI centipawns
-    constexpr int INTERNAL_PAWN = tuned::MATERIAL[PAWN];
+    constexpr int INTERNAL_PAWN = 183;
     constexpr int UCI_PAWN = 100;
 
     // Draw scores are jittered by this much and reported as zero
@@ -822,22 +818,11 @@ namespace
     };
 
     // Root filters for MultiPV lines already searched and for searchmoves
-    bool isExcludedRootMove(Move m)
-    {
-        for (Move x : excludedRootMoves)
-            if (x == m)
-                return true;
-        return false;
-    }
+    bool isExcludedRootMove(Move m) { return std::ranges::contains(excludedRootMoves, m); }
 
     bool inSearchMoves(Move m)
     {
-        if (activeLimits.searchmoves.empty())
-            return true;
-        for (Move x : activeLimits.searchmoves)
-            if (x == m)
-                return true;
-        return false;
+        return activeLimits.searchmoves.empty() || std::ranges::contains(activeLimits.searchmoves, m);
     }
 
     // Returns the process CPU load in permill since the search started
@@ -1103,6 +1088,11 @@ namespace
                 || pos.isRepetition(ply)))
             return drawScore(pos) + DRAW_JITTER - static_cast<int>(nodes & 2);
 
+        setContinuationRows(pos, ply);
+
+        movegen::Legality legality = movegen::legality(pos);
+        const bool inCheck = legality.checkers != 0;
+
         const bool rootFiltered = ply == 0 && !excludedRootMoves.empty();
         const tt::Entry *tte = (excluded == Move() && !rootFiltered) ? tt::probe(key) : nullptr;
         const bool ttHit = tte != nullptr;
@@ -1138,11 +1128,6 @@ namespace
         }
 
         const bool ttPv = (!inShadowSearch && pvNode) || (ttHit && tte->pv());
-
-        setContinuationRows(pos, ply);
-
-        movegen::Legality legality = movegen::legality(pos);
-        const bool inCheck = legality.checkers != 0;
 
         int staticEval;
         int rawEval = NO_EVAL;
@@ -1469,7 +1454,6 @@ namespace
                 if (r > 0 && score > alpha)
                 {
                     ++stats::current().lmrFailHigh;
-                    ++stats::current().lmrResearch;
                     const uint64_t reSearchStart = nodes;
                     score = -alphaBeta(pos, newDepth, -alpha - 1, -alpha, ply + 1, false, !cutNode);
                     stats::current().lmrResearchNodes += nodes - reSearchStart;
@@ -2025,17 +2009,7 @@ namespace
     // Sorts MultiPV lines by score and keeps ties in search order
     void sortRootLines(RootLine *lines, int lineCount)
     {
-        for (int i = 1; i < lineCount; ++i)
-        {
-            const RootLine key = lines[i];
-            int j = i - 1;
-            while (j >= 0 && lines[j].score < key.score)
-            {
-                lines[j + 1] = lines[j];
-                --j;
-            }
-            lines[j + 1] = key;
-        }
+        std::ranges::stable_sort(lines, lines + lineCount, std::ranges::greater{}, &RootLine::score);
     }
 
     int countRootLegalMoves(const Position &pos)
@@ -2387,7 +2361,6 @@ namespace
 
         const auto start = std::chrono::steady_clock::now();
         int previousScore = 0;
-        int lastCompletedScore = 0;
 
         Move stableMove{};
         int stableIterations = 0;
@@ -2470,7 +2443,6 @@ namespace
 
                 scoreDrop = previousScore - lines[0].score;
                 previousScore = lines[0].score;
-                lastCompletedScore = lines[0].score;
 
                 if (isMain)
                 {
@@ -2544,13 +2516,10 @@ namespace
                 && searchedNodes.load(std::memory_order_relaxed) + (nodes & 2047)
                        >= static_cast<uint64_t>(activeLimits.softNodes))
                 stopFlag.store(true, std::memory_order_relaxed);
-
-            if (depth >= maxDepth)
-                break;
         }
 
         if (isMain && completedDepth > 0)
-            manager::recordScore(lastCompletedScore, completedDepth);
+            manager::recordScore(previousScore, completedDepth);
 
         globalNodes.fetch_add(nodes, std::memory_order_relaxed);
 
@@ -2643,14 +2612,6 @@ void search::prepare(const Position &root, const SearchLimits &limits)
 
 void search::go(const Position &root, const SearchLimits &limits)
 {
-    // Initialize attack tables and the transposition table on first use.
-    if (!tt::allocated())
-    {
-        movegen::init();
-        tt::resize(static_cast<size_t>(hashSizeMb));
-    }
-    endgame::init();
-
     globalNodes.store(0, std::memory_order_relaxed);
     searchedNodes.store(0, std::memory_order_relaxed);
     completedDepth = 0;
@@ -2742,13 +2703,6 @@ void search::setHashSize(int megabytes)
     if (megabytes == hashSizeMb)
         return;
 
-    // The table is allocated lazily, so only a live table can fail to grow.
-    if (!tt::allocated())
-    {
-        hashSizeMb = megabytes;
-        return;
-    }
-
     try
     {
         tt::resize(static_cast<size_t>(megabytes));
@@ -2768,8 +2722,6 @@ void search::setThreads(int count)
     threadCountSetting = clampOption("Threads", count, THREADS_MIN, maxThreadCount());
 }
 
-int search::threadSetting() { return threadCountSetting; }
-
 void search::setSilent(bool enabled) { silentOutput = enabled; }
 
 int search::hashSize() { return hashSizeMb; }
@@ -2781,8 +2733,6 @@ int search::maxThreadCount() { return hardwareThreads(); }
 void search::setMultiPV(int value) { multiPVSetting = clampOption("MultiPV", value, MULTIPV_MIN, MULTIPV_MAX); }
 
 void search::setSharpEye(bool enabled) { sharpEyeSetting = enabled; }
-
-bool search::sharpEye() { return sharpEyeSetting; }
 
 void search::setContempt(int value)
 {

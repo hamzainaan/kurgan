@@ -47,7 +47,6 @@ namespace stats
         Counter lmrCount{};
         Counter lmrReduction{}; // Sum of all reductions.
         Counter lmrFailHigh{};
-        Counter lmrResearch{};
         Counter lmrVerified{};
         Counter lmrRefuted{};
         Counter lmrResearchNodes{};

@@ -310,14 +310,11 @@ namespace
         return options;
     }
 
-    // Names output files after the active network
+    // Names output files after the network
     std::string netTag()
     {
         char tag[16];
-        if (nnue::active())
-            std::snprintf(tag, sizeof(tag), "%08x", static_cast<unsigned>(nnue::hash()));
-        else
-            std::snprintf(tag, sizeof(tag), "hce");
+        std::snprintf(tag, sizeof(tag), "%08x", static_cast<unsigned>(nnue::hash()));
         return tag;
     }
 
@@ -353,7 +350,7 @@ namespace
     // Windows has no fork so a single worker runs in process
     void runWorkers(const datagen::Options &options, const WorkPlan &plan, Clock::time_point)
     {
-        const int savedThreads = search::threadSetting();
+        const int savedThreads = search::threadCount();
         const int savedHash = search::hashSize();
         work(options, plan.perWorker, plan.seeds[0], plan.paths[0], true);
         search::setSilent(false);

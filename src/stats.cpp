@@ -54,7 +54,6 @@ namespace
             t.lmrCount += s.lmrCount;
             t.lmrReduction += s.lmrReduction;
             t.lmrFailHigh += s.lmrFailHigh;
-            t.lmrResearch += s.lmrResearch;
             t.lmrVerified += s.lmrVerified;
             t.lmrRefuted += s.lmrRefuted;
             t.lmrResearchNodes += s.lmrResearchNodes;
@@ -173,9 +172,8 @@ std::string stats::report()
     out << "LMR        count " << t.lmrCount << "  avg reduction "
         << (t.lmrCount == 0 ? 0.0 : static_cast<double>(t.lmrReduction) / static_cast<double>(t.lmrCount))
         << "  fail-high " << t.lmrFailHigh << " (" << percent(t.lmrFailHigh, t.lmrCount) << "%)"
-        << "  re-search " << t.lmrResearch << " (" << percent(t.lmrResearch, t.lmrCount) << "%)"
-        << "  verified " << t.lmrVerified << " (" << percent(t.lmrVerified, t.lmrResearch) << "%)"
-        << "  refuted " << t.lmrRefuted << " (" << percent(t.lmrRefuted, t.lmrResearch) << "%)"
+        << "  verified " << t.lmrVerified << " (" << percent(t.lmrVerified, t.lmrFailHigh) << "%)"
+        << "  refuted " << t.lmrRefuted << " (" << percent(t.lmrRefuted, t.lmrFailHigh) << "%)"
         << "  re-search nodes " << t.lmrResearchNodes << " (" << percent(t.lmrResearchNodes, t.nodes) << "% of all)\n";
 
     out << "IID        count " << t.iidCount << "\n";

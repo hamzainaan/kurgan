@@ -18,21 +18,6 @@ https://github.com/official-stockfish/Stockfish
   - src/search.cpp: the Lazy SMP helper thread skip patterns (SKIP_SIZE and
     SKIP_PHASE) are taken from Stockfish 10's search.cpp.
 
-Laser
-https://github.com/jeffreyan11/uci-chess-engine
-
-  Laser, a UCI chess engine written in C++11.
-  Copyright 2015-2018 Jeffrey An and Michael An
-
-  - src/evaluate.cpp: the hand-crafted king safety evaluation (pawn shield and
-    pawn storm, king attack points, safe checks, king pressure, missing minor
-    defenders, bishop diagonal pressure and the quadratic conversion) and its
-    king zone masks are adapted from Laser's eval.cpp.
-  - src/evaluate.cpp: the own versus opponent material imbalance term is
-    adapted from Laser's eval.cpp.
-  - src/tuned_params.h: the king safety parameter set follows Laser's eval.h,
-    with the values retuned for Kurgan.
-
 Xiphos
 https://github.com/milostatarevic/xiphos
 
