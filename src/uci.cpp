@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -335,16 +334,10 @@ namespace
         std::cout << "option name UCI_AnalyseMode type check default false" << std::endl;
         std::cout << "option name UCI_ShowRefutations type check default false" << std::endl;
         std::cout << "option name UCI_Opponent type string default <empty>" << std::endl;
-        std::cout << "option name Use NNUE type check default true" << std::endl;
         if constexpr (stats::ENABLED)
             std::cout << "option name Search Stats type check default false" << std::endl;
         std::cout << "option name Instant Moves type check default true" << std::endl;
-        if (nnue::loaded())
-            std::cout << "info string evaluation nnue (" << nnue::file() << ") id " << std::hex << nnue::hash()
-                      << std::dec << std::endl;
-        else
-            std::cout << "info string evaluation " << evaluate::name() << " ("
-                      << (nnue::supported() ? nnue::error() : "NNUE not compiled in") << ")" << std::endl;
+        std::cout << "info string evaluation nnue (embedded) id " << std::hex << nnue::hash() << std::dec << std::endl;
         std::cout << "uciok" << std::endl;
     }
 
@@ -412,8 +405,6 @@ namespace
                 search::setMoveOverhead(std::stoi(value));
             else if (key == "clear hash")
                 search::clear();
-            else if (key == "use nnue")
-                nnue::setEnabled(checkValue(value));
             else if (key == "search stats")
                 stats::setReporting(checkValue(value));
             else if (key == "instant moves")
@@ -464,12 +455,10 @@ namespace
         }
     }
 
-    // Prints the hand crafted and NNUE and final evaluations
+    // Prints the network output and the final evaluation
     void printEval(const Position &pos)
     {
-        std::cout << "eval " << evaluate::hce(pos) << std::endl;
-        if (nnue::loaded())
-            std::cout << "eval nnue " << nnue::evaluate(pos) << std::endl;
+        std::cout << "eval nnue " << nnue::evaluate(pos) << std::endl;
         std::cout << "eval final " << evaluate::evaluate(pos) << std::endl;
     }
 
@@ -533,8 +522,6 @@ namespace
 void uci::loop()
 {
     search::init();
-
-    nnue::loadEmbedded();
 
     Position pos;
     pos.setFen(START_FEN);

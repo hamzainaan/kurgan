@@ -310,14 +310,11 @@ namespace
         return options;
     }
 
-    // Names output files after the active network
+    // Names output files after the network
     std::string netTag()
     {
         char tag[16];
-        if (nnue::active())
-            std::snprintf(tag, sizeof(tag), "%08x", static_cast<unsigned>(nnue::hash()));
-        else
-            std::snprintf(tag, sizeof(tag), "hce");
+        std::snprintf(tag, sizeof(tag), "%08x", static_cast<unsigned>(nnue::hash()));
         return tag;
     }
 

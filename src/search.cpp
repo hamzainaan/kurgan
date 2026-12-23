@@ -88,7 +88,7 @@ namespace
     constexpr int MATE = tt::MATE;
     constexpr int MATE_THRESHOLD = tt::MATE_THRESHOLD;
     // Internal pawn value used to convert scores to UCI centipawns
-    constexpr int INTERNAL_PAWN = tuned::MATERIAL[PAWN];
+    constexpr int INTERNAL_PAWN = 183;
     constexpr int UCI_PAWN = 100;
 
     // Draw scores are jittered by this much and reported as zero
