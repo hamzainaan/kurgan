@@ -5,40 +5,14 @@
 #include <algorithm>
 #include <iostream>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
     Piece charToPiece(char c)
     {
-        switch (c)
-        {
-        case 'P':
-            return W_PAWN;
-        case 'N':
-            return W_KNIGHT;
-        case 'B':
-            return W_BISHOP;
-        case 'R':
-            return W_ROOK;
-        case 'Q':
-            return W_QUEEN;
-        case 'K':
-            return W_KING;
-        case 'p':
-            return B_PAWN;
-        case 'n':
-            return B_KNIGHT;
-        case 'b':
-            return B_BISHOP;
-        case 'r':
-            return B_ROOK;
-        case 'q':
-            return B_QUEEN;
-        case 'k':
-            return B_KING;
-        default:
-            return NO_PIECE;
-        }
+        const size_t at = std::string_view(".PNBRQK..pnbrqk").find(c);
+        return at == std::string_view::npos || c == '.' ? NO_PIECE : static_cast<Piece>(at);
     }
 
     char pieceToChar(Piece p)
@@ -167,14 +141,31 @@ std::string Position::castlingString() const
     return out.empty() ? "-" : out;
 }
 
-// Places a piece and updates the bitboards and keys
-void Position::putPiece(Piece piece, Square square)
+void Position::placeWithoutKeys(Piece piece, Square square)
 {
     const Bitboard bit = 1ULL << square;
     board[square] = piece;
     byPiece[piece] |= bit;
     byColor[colorOf(piece)] |= bit;
     byType[typeOf(piece)] |= bit;
+}
+
+void Position::liftWithoutKeys(Square square)
+{
+    const Piece piece = board[square];
+    if (piece == NO_PIECE)
+        return;
+    const Bitboard notBit = ~(1ULL << square);
+    board[square] = NO_PIECE;
+    byPiece[piece] &= notBit;
+    byColor[colorOf(piece)] &= notBit;
+    byType[typeOf(piece)] &= notBit;
+}
+
+// Places a piece and updates the bitboards and keys
+void Position::putPiece(Piece piece, Square square)
+{
+    placeWithoutKeys(piece, square);
     zobristKey ^= pieceKeys[piece][square];
     if (typeOf(piece) == PAWN)
         pawnKey ^= pieceKeys[piece][square];
@@ -187,11 +178,7 @@ void Position::removePiece(Square square)
     const Piece piece = board[square];
     if (piece == NO_PIECE)
         return;
-    const Bitboard notBit = ~(1ULL << square);
-    board[square] = NO_PIECE;
-    byPiece[piece] &= notBit;
-    byColor[colorOf(piece)] &= notBit;
-    byType[typeOf(piece)] &= notBit;
+    liftWithoutKeys(square);
     zobristKey ^= pieceKeys[piece][square];
     if (typeOf(piece) == PAWN)
         pawnKey ^= pieceKeys[piece][square];
@@ -221,6 +208,9 @@ bool Position::doMove(Move move, bool knownLegal)
 
     UndoInfo &undo = undoStack[undoCount];
     undoCount = (undoCount + 1) & (MAX_UNDO - 1);
+    undo.prevZobristKey = zobristKey;
+    undo.prevPawnKey = pawnKey;
+    undo.prevNonPawnKey = nonPawnKey;
     undo.movedPiece = piece;
     undo.capturedPiece = castling ? NO_PIECE : board[to];
     undo.prevCastlingRights = castlingRights;
@@ -340,10 +330,9 @@ void Position::undoMove(Move move)
     undoCount = (undoCount - 1) & (MAX_UNDO - 1);
     UndoInfo &undo = undoStack[undoCount];
 
-    zobristKey ^= sideKey;
-    zobristKey ^= castlingKeys[castlingRights] ^ castlingKeys[undo.prevCastlingRights];
-    zobristKey ^= epKey(enPassantSquare) ^ epKey(undo.prevEnPassantSquare);
-
+    zobristKey = undo.prevZobristKey;
+    pawnKey = undo.prevPawnKey;
+    nonPawnKey = undo.prevNonPawnKey;
     castlingRights = undo.prevCastlingRights;
     enPassantSquare = undo.prevEnPassantSquare;
     halfmoveClock = undo.prevHalfmoveClock;
@@ -357,23 +346,23 @@ void Position::undoMove(Move move)
     {
         // Remove the king and rook from their castling squares before restoring
         // them. In Chess960 they may have swapped or the king may not have moved.
-        removePiece(castlingKingTo(move));
-        removePiece(castlingRookTo(move));
-        putPiece(makePiece(us, KING), from);
-        putPiece(makePiece(us, ROOK), to);
+        liftWithoutKeys(castlingKingTo(move));
+        liftWithoutKeys(castlingRookTo(move));
+        placeWithoutKeys(makePiece(us, KING), from);
+        placeWithoutKeys(makePiece(us, ROOK), to);
         return;
     }
 
-    removePiece(to);
+    liftWithoutKeys(to);
     if (move.isEnPassant())
     {
         if (undo.capturedPiece != NO_PIECE)
-            putPiece(undo.capturedPiece, static_cast<Square>(to + (us == WHITE ? -8 : 8)));
+            placeWithoutKeys(undo.capturedPiece, static_cast<Square>(to + (us == WHITE ? -8 : 8)));
     }
     else if (undo.capturedPiece != NO_PIECE)
-        putPiece(undo.capturedPiece, to);
+        placeWithoutKeys(undo.capturedPiece, to);
 
-    putPiece(undo.movedPiece, from);
+    placeWithoutKeys(undo.movedPiece, from);
 }
 
 uint64_t Position::keyAfter(Move move) const

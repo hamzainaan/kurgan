@@ -10,41 +10,14 @@
 #include <immintrin.h>
 #endif
 
-#ifdef KURGAN_EMBEDDED_NET
 extern "C"
 {
     extern const uint8_t kEmbeddedNet[];
     extern const uint8_t kEmbeddedNetEnd[];
 }
-#endif
 
 namespace
 {
-    std::string netFile;
-    std::string loadError;
-}
-
-#ifndef KURGAN_NNUE
-
-bool nnue::loadEmbedded() { return false; }
-void nnue::unload() {}
-bool nnue::loaded() { return false; }
-const std::string &nnue::error() { return loadError; }
-void nnue::setEnabled(bool) {}
-bool nnue::active() { return false; }
-const std::string &nnue::file() { return netFile; }
-uint32_t nnue::hash() { return 0; }
-int nnue::evaluate(const Position &) { return 0; }
-
-#else
-
-namespace
-{
-    bool netEnabled = true;
-
-    // Magic of the legacy KNN1 container.
-    constexpr uint32_t LEGACY_MAGIC = 0x314E4E4B;
-
     // Quantised weights of the feature transformer and the output head
     struct Network
     {
@@ -57,9 +30,6 @@ namespace
     };
 
     Network *network = nullptr;
-
-    // Incremented whenever the network changes so cached accumulators go stale.
-    uint32_t netGeneration = 1;
 
     // Hashes the network bytes to identify the loaded net
     uint32_t fnv1a(const void *data, size_t size)
@@ -320,7 +290,7 @@ namespace
     {
         alignas(64) int16_t values[nnue::HALF_DIM];
         Bitboard byPiece[PIECE_NB] = {};
-        uint32_t generation = 0;
+        bool ready = false;
     };
 
     constexpr uint32_t pieceMask()
@@ -361,12 +331,11 @@ namespace
         HalfCache &cache = halfCaches[colour][king];
         stats::Tally &tally = stats::current();
 
-        if (cache.generation != netGeneration)
+        if (!cache.ready)
         {
             ++tally.evalRebuilds;
             std::memcpy(cache.values, net.ftBias, sizeof(cache.values));
-            std::memset(cache.byPiece, 0, sizeof(cache.byPiece));
-            cache.generation = netGeneration;
+            cache.ready = true;
         }
         else if (lastKing[colour] != king)
             ++tally.evalRefills;
@@ -418,23 +387,12 @@ namespace
     }
 }
 
-bool nnue::loadFromMemory(const uint8_t *data, size_t size, const std::string &name)
+bool nnue::load()
 {
-    unload();
-
-    if (size >= 4 && std::memcmp(data, &LEGACY_MAGIC, 4) == 0)
-    {
-        loadError = "KNNUEv1 container, retrain";
-        return false;
-    }
+    const uint8_t *data = kEmbeddedNet;
+    const size_t size = reinterpret_cast<uintptr_t>(kEmbeddedNetEnd) - reinterpret_cast<uintptr_t>(kEmbeddedNet);
     if (size != NET_SIZE)
-    {
-        loadError = "size ";
-        loadError += std::to_string(size);
-        loadError += ", a quantised net has ";
-        loadError += std::to_string(NET_SIZE);
         return false;
-    }
 
     Network *net = new Network;
     size_t at = 0;
@@ -455,44 +413,10 @@ bool nnue::loadFromMemory(const uint8_t *data, size_t size, const std::string &n
 
     net->hash = fnv1a(data, size);
     network = net;
-    netFile = name;
-    loadError.clear();
     return true;
 }
 
-bool nnue::loadEmbedded()
-{
-#ifdef KURGAN_EMBEDDED_NET
-    return loadFromMemory(kEmbeddedNet, static_cast<size_t>(kEmbeddedNetEnd - kEmbeddedNet), "embedded");
-#else
-    return false;
-#endif
-}
-
-void nnue::unload()
-{
-    delete network;
-    network = nullptr;
-    netFile.clear();
-    ++netGeneration;
-}
-
-bool nnue::loaded() { return network != nullptr; }
-const std::string &nnue::error() { return loadError; }
-
-void nnue::setEnabled(bool value)
-{
-    if (netEnabled == value)
-        return;
-    netEnabled = value;
-    ++netGeneration;
-}
-
-bool nnue::active() { return network != nullptr && netEnabled; }
-
-const std::string &nnue::file() { return netFile; }
-
-uint32_t nnue::hash() { return network != nullptr ? network->hash : 0; }
+uint32_t nnue::hash() { return network->hash; }
 
 int nnue::evaluate(const Position &pos)
 {
@@ -506,5 +430,3 @@ int nnue::evaluate(const Position &pos)
 
     return static_cast<int>(roundDiv(static_cast<int64_t>(EVAL_SCALE) * raw, HEAD_DIVISOR));
 }
-
-#endif

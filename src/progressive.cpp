@@ -1,9 +1,11 @@
 #include "progressive.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <iostream>
 #include <sstream>
+#include <string_view>
 
 namespace
 {

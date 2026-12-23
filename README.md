@@ -44,10 +44,9 @@ Maintained in the quiet hope that it stops losing to Stockfish. It will not.
 - LMR, internal iterative reduction, singular extensions (double and negative too), check extensions.
 - Static evaluation correction history keyed by pawn and non-pawn structure.
 - Lazy SMP with staggered helper depths.
-- Default NNUE evaluation (HCE optional): mirrored king-bucket HalfKA (24576
+- NNUE evaluation: mirrored king-bucket HalfKA (24576
   inputs, 512-wide SCReLU hidden layer, 8 output buckets), trained with Bullet.
   The net is embedded in the binary.
-- Tapered hand-crafted evaluation for when you turn the net off.
 - Endgame knowledge: a KPK bitbase, dedicated evaluations for the usual suspects (KBNK, KRKP, KQKR
   and friends), and scaling rules for drawish endings.
 - Time management that spends less when the best move dominates the search and more when the

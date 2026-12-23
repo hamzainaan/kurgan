@@ -1,9 +1,13 @@
 #include "progressive_search.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>

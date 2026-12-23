@@ -103,6 +103,9 @@ private:
         int prevHalfmoveClock = 0;
         int prevHistoryCount = 0;
         int prevHistoryStart = 0;
+        uint64_t prevZobristKey = 0;
+        uint64_t prevPawnKey = 0;
+        std::array<uint64_t, COLOR_NB> prevNonPawnKey{};
     };
 
     std::array<UndoInfo, MAX_UNDO> undoStack{};
@@ -117,6 +120,8 @@ private:
     void clear();
     void putPiece(Piece piece, Square square);
     void removePiece(Square square);
+    void placeWithoutKeys(Piece piece, Square square);
+    void liftWithoutKeys(Square square);
 
     // FEN field parsers used by setFen
     bool parseBoard(const std::string &boardStr);
