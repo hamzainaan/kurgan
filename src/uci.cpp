@@ -8,6 +8,8 @@
 #include "nnue.h"
 #include "perft.h"
 #include "position.h"
+#include "progressive.h"
+#include "progressive_search.h"
 #include "search.h"
 #include "stats.h"
 #include "version.h"
@@ -138,6 +140,39 @@ namespace
         return Move();
     }
 
+    Move parseVariantMove(const progressive::State &state, std::string text)
+    {
+        if (text.size() == 5)
+            text[4] = static_cast<char>(std::tolower(static_cast<unsigned char>(text[4])));
+        return progressive::parseMove(state, text);
+    }
+
+    bool readFen(std::istringstream &ss, std::string &fen, int optionalFields)
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            std::string part;
+            if (!(ss >> part))
+                return false;
+            if (i > 0)
+                fen += ' ';
+            fen += part;
+        }
+
+        for (int i = 0; i < optionalFields; ++i)
+        {
+            ss >> std::ws;
+            const int next = ss.peek();
+            if (next == EOF || next < '0' || next > '9')
+                break;
+            std::string part;
+            ss >> part;
+            fen += ' ';
+            fen += part;
+        }
+        return true;
+    }
+
     // Applies a position command and keeps the old position on an invalid FEN
     void parsePosition(std::istringstream &ss, Position &pos)
     {
@@ -154,29 +189,10 @@ namespace
         else if (token == "fen")
         {
             std::string fen;
-            for (int i = 0; i < 4; ++i)
+            if (!readFen(ss, fen, 2))
             {
-                std::string part;
-                if (!(ss >> part))
-                {
-                    std::cout << "info string invalid fen '" << fen << '\'' << std::endl;
-                    return;
-                }
-                if (i > 0)
-                    fen += ' ';
-                fen += part;
-            }
-
-            for (int i = 0; i < 2; ++i)
-            {
-                ss >> std::ws;
-                const int next = ss.peek();
-                if (next == EOF || next < '0' || next > '9')
-                    break;
-                std::string part;
-                ss >> part;
-                fen += ' ';
-                fen += part;
+                std::cout << "info string invalid fen '" << fen << '\'' << std::endl;
+                return;
             }
 
             Position parsed = pos;
@@ -218,8 +234,55 @@ namespace
         }
     }
 
+    void parseVariantPosition(std::istringstream &ss, progressive::State &state, progressive::History &history)
+    {
+        std::string token;
+        ss >> token;
+
+        previousMove = Move();
+        previousVictim = NO_PIECE_TYPE;
+
+        if (token == "startpos")
+        {
+            progressive::setFen(state, START_FEN);
+        }
+        else if (token == "fen")
+        {
+            std::string fen;
+            if (!readFen(ss, fen, 3) || !progressive::setFen(state, fen))
+            {
+                std::cout << "info string invalid fen '" << fen << '\'' << std::endl;
+                return;
+            }
+        }
+        else
+        {
+            return;
+        }
+
+        history.clear();
+        history.record(state);
+
+        ss >> token;
+        if (token == "moves")
+        {
+            std::string moveStr;
+            while (ss >> moveStr)
+            {
+                const Move m = parseVariantMove(state, moveStr);
+                if (m.from() == m.to())
+                {
+                    std::cout << "info string invalid move '" << moveStr << '\'' << std::endl;
+                    break;
+                }
+                progressive::doMove(state, m);
+                history.record(state);
+            }
+        }
+    }
+
     // Parses go arguments into search limits
-    search::SearchLimits parseGo(std::istringstream &ss, const Position &pos)
+    template <typename MoveParser> search::SearchLimits parseGo(std::istringstream &ss, const MoveParser &toMove)
     {
         search::SearchLimits limits;
         std::vector<std::string> tokens;
@@ -243,7 +306,7 @@ namespace
                 {
                     ++i;
                     ++requestedSearchMoves;
-                    const Move m = parseMove(pos, tokens[i]);
+                    const Move m = toMove(tokens[i]);
                     if (m.from() == m.to())
                         std::cout << "info string invalid searchmoves '" << tokens[i] << '\'' << std::endl;
                     else
@@ -292,8 +355,36 @@ namespace
         void start(const Position &pos, const search::SearchLimits &limits)
         {
             search::prepare(pos, limits);
+            variant = false;
             active = true;
             thread = std::thread([pos, limits]() { search::go(pos, limits); });
+        }
+
+        void start(const progressive::State &state, const progressive::History &history,
+                   const search::SearchLimits &limits)
+        {
+            progressive::prepare(state, limits, history);
+            variant = true;
+            active = true;
+            thread = std::thread([state, limits]() { progressive::go(state, limits); });
+        }
+
+        void stop()
+        {
+            if (!active)
+                return;
+            if (variant)
+                progressive::stop();
+            else
+                search::stop();
+        }
+
+        void ponderhit()
+        {
+            if (variant)
+                progressive::ponderhit();
+            else
+                search::ponderhit();
         }
 
         void join()
@@ -305,11 +396,12 @@ namespace
             }
         }
 
-        bool running() const { return active && search::isRunning(); }
+        bool running() const { return active && (variant ? progressive::isRunning() : search::isRunning()); }
 
     private:
         std::thread thread;
         bool active = false;
+        bool variant = false;
     };
 
     // Answers the uci command with the engine id and options
@@ -332,6 +424,7 @@ namespace
         std::cout << "option name Move Overhead type spin default " << search::MOVE_OVERHEAD_DEFAULT << " min "
                   << search::MOVE_OVERHEAD_MIN << " max " << search::MOVE_OVERHEAD_MAX << std::endl;
         std::cout << "option name UCI_Chess960 type check default false" << std::endl;
+        std::cout << "option name UCI_Variant type combo default chess var chess var progressive" << std::endl;
         std::cout << "option name UCI_AnalyseMode type check default false" << std::endl;
         std::cout << "option name UCI_ShowRefutations type check default false" << std::endl;
         std::cout << "option name UCI_Opponent type string default <empty>" << std::endl;
@@ -390,8 +483,20 @@ namespace
                 return; // Pondering follows go ponder so the option keeps no state
             else if (key == "uci_chess960")
                 movegen::setChess960(checkValue(value));
+            else if (key == "uci_variant")
+            {
+                const std::string variant = asciiLower(value);
+                if (variant == "chess" || variant == "progressive")
+                    progressive::setEnabled(variant == "progressive");
+                else
+                    std::cout << "info string invalid value '" << value << "' for option " << name << std::endl;
+            }
             else if (key == "multipv")
-                search::setMultiPV(std::stoi(value));
+            {
+                const int lines = std::stoi(value);
+                search::setMultiPV(lines);
+                progressive::setMultiPV(std::clamp(lines, search::MULTIPV_MIN, search::MULTIPV_MAX));
+            }
             else if (key == "sharp eye")
                 search::setSharpEye(checkValue(value));
             else if (key == "contempt")
@@ -403,14 +508,22 @@ namespace
             else if (key == "uci_opponent")
                 return; // The engine does not use opponent data
             else if (key == "move overhead")
-                search::setMoveOverhead(std::stoi(value));
+            {
+                const int ms = std::stoi(value);
+                search::setMoveOverhead(ms);
+                progressive::setMoveOverhead(std::clamp(ms, search::MOVE_OVERHEAD_MIN, search::MOVE_OVERHEAD_MAX));
+            }
             else if (key == "clear hash")
+            {
                 search::clear();
+                progressive::clear();
+            }
             else if (key == "search stats")
                 stats::setReporting(checkValue(value));
             else if (key == "instant moves")
                 instant::setEnabled(checkValue(value));
-            else if (!search::setTuningOption(name, std::stoi(value)))
+            else if (!progressive::setTuningOption(name, std::stoi(value))
+                     && !search::setTuningOption(name, std::stoi(value)))
                 std::cout << "info string unknown option " << name << std::endl;
         }
         catch (const std::exception &)
@@ -420,7 +533,7 @@ namespace
     }
 
     // Runs the perft suite or divide or a plain node count
-    void runPerft(std::istringstream &ss, Position &pos)
+    void runPerft(std::istringstream &ss, Position &pos, const progressive::State &state)
     {
         std::string arg;
         ss >> arg;
@@ -428,12 +541,17 @@ namespace
         if (arg == "suite")
         {
             perft::suite();
+            progressive::suite();
+            progressive::mateSuite();
         }
         else if (arg == "divide")
         {
             int depth = 1;
             ss >> depth;
-            perft::divide(pos, depth);
+            if (progressive::enabled())
+                progressive::divide(state, depth);
+            else
+                perft::divide(pos, depth);
         }
         else
         {
@@ -446,7 +564,7 @@ namespace
             }
 
             const auto start = std::chrono::steady_clock::now();
-            const uint64_t n = perft::nodes(pos, depth);
+            const uint64_t n = progressive::enabled() ? progressive::perft(state, depth) : perft::nodes(pos, depth);
             const long long ms =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
             std::cout << "perft " << depth << " nodes " << n << " time " << ms << " ms";
@@ -464,7 +582,8 @@ namespace
     }
 
     // Switches debug mode or prints the board when given no argument
-    void handleDebug(std::istringstream &ss, const Position &pos, bool searching)
+    void handleDebug(std::istringstream &ss, const Position &pos, const progressive::State &state,
+                     const progressive::History &history, bool searching)
     {
         std::string arg;
         ss >> arg;
@@ -485,8 +604,15 @@ namespace
         else if (arg.empty() && !searching)
         {
             std::lock_guard<std::mutex> lock(search::outputLock());
-            pos.printBoard();
-            std::cout << "Fen: " << pos.fen() << std::endl;
+            if (progressive::enabled())
+            {
+                progressive::printBoard(state, history);
+            }
+            else
+            {
+                pos.printBoard();
+                std::cout << "Fen: " << pos.fen() << std::endl;
+            }
         }
     }
 
@@ -523,9 +649,15 @@ namespace
 void uci::loop()
 {
     search::init();
+    progressive::init();
 
     Position pos;
     pos.setFen(START_FEN);
+
+    progressive::State state;
+    progressive::History history;
+    progressive::setFen(state, START_FEN);
+    history.record(state);
 
     SearchThread searcher;
 
@@ -561,6 +693,8 @@ void uci::loop()
                 continue;
             searcher.join();
             search::clear();
+            if (progressive::enabled())
+                progressive::clear();
         }
         else if (cmd == "setoption")
         {
@@ -572,55 +706,72 @@ void uci::loop()
             std::string value;
             parseSetOption(ss, name, value);
             searcher.join();
+            const bool wasProgressive = progressive::enabled();
             applyOption(name, value);
+            if (progressive::enabled() != wasProgressive)
+            {
+                pos.setFen(START_FEN);
+                progressive::setFen(state, START_FEN);
+                history.clear();
+                history.record(state);
+                previousMove = Move();
+                previousVictim = NO_PIECE_TYPE;
+            }
         }
         else if (cmd == "position")
         {
             if (searcher.running())
                 continue;
             searcher.join();
-            parsePosition(ss, pos);
+            if (progressive::enabled())
+                parseVariantPosition(ss, state, history);
+            else
+                parsePosition(ss, pos);
         }
         else if (cmd == "go")
         {
             if (searcher.running())
                 continue;
             searcher.join();
-            searcher.start(pos, parseGo(ss, pos));
+            if (progressive::enabled())
+                searcher.start(
+                    state, history,
+                    parseGo(ss, [&state](const std::string &text) { return parseVariantMove(state, text); }));
+            else
+                searcher.start(pos, parseGo(ss, [&pos](const std::string &text) { return parseMove(pos, text); }));
         }
         else if (cmd == "stop")
         {
             // stop outside a search is ignored.
             if (searcher.running())
-            {
-                search::stop();
-                searcher.join();
-            }
-            else
-                searcher.join();
+                searcher.stop();
+            searcher.join();
         }
         else if (cmd == "ponderhit")
         {
             if (searcher.running())
-                search::ponderhit();
+                searcher.ponderhit();
         }
         else if (cmd == "perft")
         {
             if (searcher.running())
                 continue;
             searcher.join();
-            runPerft(ss, pos);
+            runPerft(ss, pos, state);
         }
         else if (cmd == "eval")
         {
             if (searcher.running())
                 continue;
             searcher.join();
-            printEval(pos);
+            if (progressive::enabled())
+                std::cout << "info string eval is not available in the progressive variant" << std::endl;
+            else
+                printEval(pos);
         }
         else if (cmd == "debug")
         {
-            handleDebug(ss, pos, searcher.running());
+            handleDebug(ss, pos, state, history, searcher.running());
         }
         else if (cmd == "bench")
         {
@@ -641,12 +792,12 @@ void uci::loop()
         else if (cmd == "quit")
         {
             if (searcher.running())
-                search::stop();
+                searcher.stop();
             break;
         }
     }
 
     // End of input is equivalent to quit.
-    search::stop();
+    searcher.stop();
     searcher.join();
 }

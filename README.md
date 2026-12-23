@@ -61,6 +61,7 @@ Maintained in the quiet hope that it stops losing to Stockfish. It will not.
 - Perft and a deterministic benchmark.
 - Self-play data generation (`datagen`) in bulletformat, for training the next net.
 - FRC960 (Fischer Random).
+- Progressive chess, Italian rules, with its own board, search and evaluation (`UCI_Variant` option).
 
 ## Build
 
@@ -80,7 +81,25 @@ Prebuilt binaries for Linux, Windows, macOS and Android are on the [releases pag
 
 It speaks UCI. Point a GUI at it, or drive it from a terminal.
 
-`make test` runs the perft suite and the benchmark. If perft fails, the engine is wrong and nothing else matters. The benchmark's node count is the reference for deciding whether your clever idea was, in fact, clever. `make test` fails when either one disagrees with its reference, so a change that moves the node count also updates `BENCH_NODES` in the `Makefile`.
+`make test` runs the perft suites, the progressive mate suite and the benchmark. If perft fails, the engine is wrong and nothing else matters. The benchmark's node count is the reference for deciding whether your clever idea was, in fact, clever. `make test` fails when either one disagrees with its reference, so a change that moves the node count also updates `BENCH_NODES` in the `Makefile`.
+
+## Progressive chess
+
+White plays one move, Black two, White three, and so on. Under the Italian rules a check may only be given on the last move of a series, a check must be answered with the first one, and a side that runs out of legal moves mid-series without being in check has drawn.
+
+```
+setoption name UCI_Variant value progressive
+position startpos moves e2e4 d7d5 c7c6
+go movetime 5000
+```
+
+Moves are sent one at a time, as in ordinary UCI. The engine plans the whole series on the first `go`, prints it in the `pv`, and answers the remaining `go` commands of that series from the plan at once.
+
+The normal search is of no use here, so the variant does not use it, nor the net. A beam search over the series looks for a mate first, and proves there is none when the beam never overflows. Failing that, it collects candidate series, throws out the ones that allow a mate in reply, and spends the rest of its time looking deeper at whatever still seems best. `Threads` and `MultiPV` work; `go depth` counts verification levels rather than plies.
+
+FENs carry three things the standard does not. The series length follows from the side to move and the move number (White on move 3 plays series 5), the en passant field may list several squares (`d6f6`), and an optional seventh field gives the moves already played in the current series. The halfmove clock counts whole series without a capture or pawn move.
+
+Two draws have to be claimed by the player to move: the same position in three different series, and ten series in a row without a capture or pawn move. The second claim fails if the opponent can show a win. UCI has no way to claim a draw, so the engine prints `info string draw claim repetition` or `info string draw claim quiet` before its `bestmove` and leaves the rest to whoever is arbitrating. It knows the opponent may claim too, and plays accordingly.
 
 ## Thanks
 

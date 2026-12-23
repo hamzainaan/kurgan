@@ -233,6 +233,8 @@ test: $(EXE)
 	(echo perft suite& echo bench& echo quit) | .\$(EXE) > $(call winpath,$(TEST_LOG))
 	type $(call winpath,$(TEST_LOG))
 	findstr /b /c:"perft suite passed" $(call winpath,$(TEST_LOG)) > NUL
+	findstr /b /c:"progressive suite passed" $(call winpath,$(TEST_LOG)) > NUL
+	findstr /b /c:"progressive mate suite passed" $(call winpath,$(TEST_LOG)) > NUL
 	findstr /r /c:"^Nodes searched: $(BENCH_NODES)[ $(TAB)]*$$" $(call winpath,$(TEST_LOG)) > NUL
 else
 bench: $(EXE)
@@ -241,6 +243,8 @@ bench: $(EXE)
 test: $(EXE)
 	printf 'perft suite\nbench\nquit\n' | ./$(EXE) | tee $(TEST_LOG)
 	grep -q '^perft suite passed' $(TEST_LOG)
+	grep -q '^progressive suite passed' $(TEST_LOG)
+	grep -q '^progressive mate suite passed' $(TEST_LOG)
 	grep -qE '^Nodes searched: $(BENCH_NODES)[[:space:]]*$$' $(TEST_LOG)
 endif
 
