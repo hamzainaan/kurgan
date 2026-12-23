@@ -24,6 +24,7 @@ namespace
     constexpr int INF = 32500;
     constexpr int MAX_LEVEL = 16;
     constexpr int KILLER_PLIES = 8;
+    constexpr int QUIET_WIDTH = 4096;
     constexpr size_t KILLER_LIMIT = 96;
     constexpr size_t PROOF_ENTRIES = 1 << 20;
     constexpr double REFERENCE_NODES_PER_MS = 18000.0;
@@ -112,6 +113,7 @@ namespace
     std::atomic<Clock::rep> startRep{0};
 
     search::SearchLimits activeLimits;
+    History activeHistory;
     Color activeSide = WHITE;
     int activeRemaining = 1;
     int moveOverhead = search::MOVE_OVERHEAD_DEFAULT;
@@ -270,6 +272,7 @@ namespace
     {
         std::vector<std::vector<Trail>> trail;
         std::vector<Final> finals;
+        bool exhaustive = true;
 
         Line line(const Final &f) const
         {
@@ -568,6 +571,7 @@ namespace
             const Color us = root.side;
             pool.trail.assign(static_cast<size_t>(steps), {});
             pool.finals.clear();
+            pool.exhaustive = allowed.empty();
             layer.assign(1, root);
 
             for (int step = 0; step < steps; ++step)
@@ -596,6 +600,8 @@ namespace
                         countNode();
                         if (!seen.insert(next.key))
                             continue;
+                        if (!last && activeHistory.repeated(next))
+                            pool.finals.push_back({next, 0, static_cast<int>(i), step, m, true});
                         const int score = evaluateFor(next, us, danger);
                         children.push_back({next.key, score, static_cast<int>(i), m});
                     }
@@ -603,7 +609,8 @@ namespace
                         return false;
                 }
 
-                selectBest(last ? keep : width);
+                if (selectBest(last ? keep : width))
+                    pool.exhaustive = false;
                 if (last)
                 {
                     std::sort(children.begin(), children.end(), better);
@@ -628,7 +635,7 @@ namespace
             pv.clear();
             if (!hasMove(s))
                 return inCheck(s, s.side) ? -(MATE - distanceToRoot) : 0;
-            if (insufficientMaterial(s) || s.quietSeries >= QUIET_SERIES_LIMIT)
+            if (deadPosition(s))
                 return 0;
 
             const int mateScore = MATE - distanceToRoot - s.remaining();
@@ -650,18 +657,25 @@ namespace
                 storeProof(key, result == MateResult::NONE ? PROVEN : effort.mateNodes);
             }
 
+            const Claim claimed = claim(s, activeHistory);
+            Effort used = effort;
+            if (claimed == Claim::QUIET)
+                used = {std::max(1, effort.depth), effort.mateNodes, std::max(QUIET_WIDTH, effort.width), QUIET_WIDTH};
+
             SeriesPool pool;
-            if (!generateSeries(s, static_cast<size_t>(effort.width), static_cast<size_t>(effort.replies), nullptr,
-                                pool))
+            if (!generateSeries(s, static_cast<size_t>(used.width), static_cast<size_t>(used.replies), nullptr, pool))
                 return 0;
 
             int best = -INF;
+            int searched = 0;
             for (const Final &f : pool.finals)
             {
+                if (searched++ >= effort.replies && best > -MATE_BOUND)
+                    break;
                 int score = f.drawn ? 0 : f.score;
                 Line reply;
-                if (effort.depth > 0 && !f.drawn)
-                    score = -solve(f.state, childEffort(effort), -beta, -std::max(alpha, best), ply + 1,
+                if (used.depth > 0 && !f.drawn)
+                    score = -solve(f.state, childEffort(used), -beta, -std::max(alpha, best), ply + 1,
                                    distanceToRoot + s.remaining(), reply);
                 if (stopFlag.load(std::memory_order_relaxed))
                     return 0;
@@ -674,7 +688,16 @@ namespace
                 if (best >= beta)
                     break;
             }
-            return best <= -MATE_BOUND ? -LOST : best;
+
+            const bool lost = best <= -MATE_BOUND;
+            const bool claimHolds =
+                claimed == Claim::REPETITION || (claimed == Claim::QUIET && !(lost && pool.exhaustive));
+            if (claimHolds && best <= 0)
+            {
+                pv.clear();
+                return 0;
+            }
+            return lost && !pool.exhaustive ? -LOST : best;
         }
 
     private:
@@ -895,6 +918,7 @@ namespace
 
     std::vector<PlanStep> plan;
     int planScore = 0;
+    bool planWantsDraw = false;
     Line planLine;
 
     std::string scoreText(int score, const State &root)
@@ -968,6 +992,7 @@ namespace
         Line bestLine;
         Line bestReply;
         int bestScore = 0;
+        bool wantsDraw = false;
 
     private:
         static constexpr int COMPLETE = -1;
@@ -1247,7 +1272,7 @@ namespace
                 const int previous = c.score;
                 int leader = -INF;
                 for (size_t i : active)
-                    if (candidates[i].level >= level && candidates[i].level < MAX_LEVEL)
+                    if (candidates[i].level >= level && !candidates[i].drawn)
                         leader = std::max(leader, candidates[i].score);
                 c.busy = true;
                 ++busy;
@@ -1265,10 +1290,11 @@ namespace
                 {
                     updated.score = score;
                     updated.level = level;
+                    updated.drawn = score == 0;
                     updated.reply = std::move(reply);
                     if (score <= -MATE_BOUND)
                         retire(static_cast<size_t>(index));
-                    if (std::abs(score) < LOST && std::abs(previous) < LOST)
+                    if (score != 0 && previous != 0 && std::abs(score) < LOST && std::abs(previous) < LOST)
                     {
                         const size_t slot = static_cast<size_t>(level - 1);
                         deltaCount[slot] = std::min(deltaCount[slot] + 1, 32);
@@ -1287,6 +1313,10 @@ namespace
             bestLine = c.line;
             bestReply = c.reply;
             bestScore = c.score;
+            int draw = 0;
+            for (int level = 0; level < target; ++level)
+                draw += delta[static_cast<size_t>(level)];
+            wantsDraw = c.drawn || estimate(c) <= draw;
             report(std::max(1, c.level < MAX_LEVEL ? c.level : target), 1, bestScore, bestLine, bestReply);
         }
 
@@ -1351,9 +1381,10 @@ namespace
     }
 }
 
-void progressive::prepare(const State &root, const search::SearchLimits &limits)
+void progressive::prepare(const State &root, const search::SearchLimits &limits, const History &history)
 {
     activeLimits = limits;
+    activeHistory = history;
     activeSide = root.side;
     activeRemaining = root.remaining();
     nodeCount.store(0, std::memory_order_relaxed);
@@ -1388,6 +1419,7 @@ void progressive::go(const State &root, const search::SearchLimits &)
             move = rootSearch.bestLine.front();
             Line line = rootSearch.bestLine;
             rememberPlan(root, line, rootSearch.bestScore);
+            planWantsDraw = rootSearch.wantsDraw;
         }
     }
 
@@ -1397,6 +1429,10 @@ void progressive::go(const State &root, const search::SearchLimits &)
 
     searching.store(false, std::memory_order_relaxed);
     const std::lock_guard lock(search::outputLock());
+    const Claim available = claim(root, activeHistory);
+    if (move != Move(0) && planWantsDraw && available != Claim::NONE)
+        std::cout << "info string draw claim " << (available == Claim::REPETITION ? "repetition" : "quiet")
+                  << std::endl;
     std::cout << "bestmove " << (move == Move(0) ? "0000" : moveToUci(move)) << std::endl;
 }
 
@@ -1427,6 +1463,8 @@ bool progressive::mateSuite()
         {"r1bk3r/ppp3pp/2n2B2/2Ppp3/8/8/PPPKPPPP/RN1Q1B1R b - - 0 3", true},
         {"2r2bnr/pp1pkp1p/4p3/4P3/8/n7/PPP2PPP/4K1NR w K - 0 4", true},
         {"8/1p2k1p1/8/8/5Pp1/3Q4/1P2K1P1/q5N1 b - - 0 5", true},
+        {"8/8/5K2/8/3k4/2b5/7B/8 b - - 0 3", false},
+        {"8/8/5K2/8/3k4/2b5/7B/8 w - - 0 3", true},
         {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", false},
         {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2", false},
         {"7k/8/8/8/8/8/8/K6B w - - 0 3", false},
@@ -1435,6 +1473,7 @@ bool progressive::mateSuite()
     stopFlag.store(false, std::memory_order_relaxed);
     deadlineRep.store(Clock::time_point::max().time_since_epoch().count(), std::memory_order_relaxed);
     activeLimits = {};
+    activeHistory.clear();
     Worker worker(0);
     bool ok = true;
     int index = 0;

@@ -1,17 +1,23 @@
 #include "progressive.h"
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <sstream>
 
 namespace
 {
+    using progressive::Claim;
     using progressive::Filter;
+    using progressive::History;
+    using progressive::Result;
     using progressive::State;
 
     constexpr std::string_view PIECE_LETTERS = "PNBRQK";
     constexpr Bitboard FILE_A_BB = 0x0101010101010101ULL;
     constexpr Bitboard RANK_1_BB = 0xFFULL;
+    constexpr Bitboard DARK_SQUARES = 0xAA55AA55AA55AA55ULL;
+    constexpr int QUIET_SERIES_MAX = 250;
 
     bool variantEnabled = false;
     bool tablesReady = false;
@@ -392,6 +398,61 @@ namespace
         {"4k3/8/8/8/3pPp2/8/8/4K3 w - e3 0 2 1", 4, {1, 6, 40, 308, 2298, 0}},
         {"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R b KQkq - 0 1", 4, {1, 43, 1853, 86594, 4084652, 0}},
     };
+
+    struct RuleCase
+    {
+        const char *fen;
+        Result result;
+        Claim claim;
+    };
+
+    constexpr RuleCase RULES[] = {
+        {"8/8/5K2/8/3k4/2b1B3/8/8 b - - 0 3", Result::MATE, Claim::NONE},
+        {"8/8/5K2/8/3k4/2b5/7B/8 w - - 0 3", Result::ONGOING, Claim::NONE},
+        {"8/8/5K2/8/3k4/2b5/7B/8 w - - 9 3", Result::ONGOING, Claim::NONE},
+        {"8/8/5K2/8/3k4/2b5/7B/8 w - - 10 3", Result::ONGOING, Claim::QUIET},
+        {"6k1/8/8/8/8/2B5/3B4/K7 w - - 0 3", Result::DRAW, Claim::NONE},
+        {"7k/8/8/8/8/8/3N4/K7 w - - 0 3", Result::DRAW, Claim::NONE},
+        {"7k/5K2/6Q1/8/8/8/8/8 b - - 0 3", Result::DRAW, Claim::NONE},
+        {"7k/8/8/8/7p/1q6/7P/K7 w - - 0 3 1", Result::ONGOING, Claim::NONE},
+    };
+
+    constexpr const char *REPEAT_FEN = "k7/3P4/PP6/8/8/pp6/3p4/K7 w - - 0 1";
+    constexpr const char *REPEAT_MOVES[] = {"a1b1", "a8b8", "b8a8", "b1a1", "a1b1",
+                                            "b1a1", "a8b8", "b8a8", "a8b8", "b8a8"};
+
+    bool checkRules()
+    {
+        bool ok = true;
+        int index = 0;
+        const auto report = [&](bool pass)
+        {
+            ok = ok && pass;
+            std::cout << "progressive rule " << ++index << (pass ? " ok" : " FAIL") << std::endl;
+        };
+        for (const RuleCase &test : RULES)
+        {
+            State state;
+            History history;
+            const bool valid = progressive::setFen(state, test.fen);
+            history.record(state);
+            report(valid && progressive::result(state) == test.result
+                   && progressive::claim(state, history) == test.claim);
+        }
+
+        State state;
+        History history;
+        bool pass = progressive::setFen(state, REPEAT_FEN);
+        history.record(state);
+        for (const char *text : REPEAT_MOVES)
+        {
+            pass = pass && progressive::claim(state, history) == Claim::NONE;
+            progressive::doMove(state, progressive::parseMove(state, text));
+            history.record(state);
+        }
+        report(pass && progressive::claim(state, history) == Claim::REPETITION);
+        return ok;
+    }
 }
 
 PieceType progressive::State::typeOn(Square s) const
@@ -408,6 +469,8 @@ uint64_t progressive::State::fullKey() const
                     ^ (progress ? 1ULL << 8 : 0);
     return key ^ splitMix64(salt);
 }
+
+uint64_t progressive::State::positionKey() const { return side == WHITE ? key : ~key; }
 
 void progressive::init()
 {
@@ -478,7 +541,7 @@ bool progressive::setFen(State &state, const std::string &fen)
     if (played < 0 || played >= parsed.series)
         return false;
     parsed.played = static_cast<uint16_t>(played);
-    parsed.quietSeries = static_cast<uint8_t>(quiet < QUIET_SERIES_LIMIT ? quiet : QUIET_SERIES_LIMIT);
+    parsed.quietSeries = static_cast<uint8_t>(std::min(quiet, QUIET_SERIES_MAX));
 
     if (!parseCastling(parsed, castling) || !parseEnPassant(parsed, enPassant))
         return false;
@@ -535,7 +598,7 @@ std::string progressive::fen(const State &state)
     return out;
 }
 
-void progressive::printBoard(const State &state)
+void progressive::printBoard(const State &state, const History &history)
 {
     std::cout << "\n  +---+---+---+---+---+---+---+---+\n";
     for (int r = RANK_8; r >= RANK_1; --r)
@@ -550,6 +613,8 @@ void progressive::printBoard(const State &state)
     std::cout << "Series: " << state.series << '\n';
     std::cout << "Played: " << state.played << '\n';
     std::cout << "Quiet series: " << static_cast<int>(state.quietSeries) << '\n';
+    static constexpr const char *CLAIMS[] = {"none", "repetition", "quiet"};
+    std::cout << "Draw claim: " << CLAIMS[static_cast<int>(claim(state, history))] << '\n';
     std::cout << "Fen: " << fen(state) << std::endl;
 }
 
@@ -609,27 +674,61 @@ void progressive::doMove(State &state, Move move)
         state.side = opposite(us);
         ++state.series;
         state.played = 0;
-        state.quietSeries = state.progress ? 0 : static_cast<uint8_t>(state.quietSeries + 1);
+        state.quietSeries =
+            state.progress ? 0 : static_cast<uint8_t>(std::min(state.quietSeries + 1, QUIET_SERIES_MAX));
         state.progress = false;
         files = capturableFiles(state, static_cast<uint8_t>(files));
     }
     setEnPassant(state, static_cast<uint8_t>(files));
 }
 
-bool progressive::insufficientMaterial(const State &state)
+bool progressive::deadPosition(const State &state)
 {
     if (state.byType[PAWN] | state.byType[ROOK] | state.byType[QUEEN])
         return false;
-    return popCount(state.occupied()) <= 3;
+    if (popCount(state.occupied()) <= 3)
+        return true;
+    const bool bareKing = popCount(state.byColor[WHITE]) == 1 || popCount(state.byColor[BLACK]) == 1;
+    const Bitboard bishops = state.byType[BISHOP];
+    return bareKing && !state.byType[KNIGHT] && (!(bishops & DARK_SQUARES) || !(bishops & ~DARK_SQUARES));
 }
 
 progressive::Result progressive::result(const State &state)
 {
     if (!hasMove(state))
         return inCheck(state, state.side) ? Result::MATE : Result::DRAW;
-    if (insufficientMaterial(state) || state.quietSeries >= QUIET_SERIES_LIMIT)
-        return Result::DRAW;
-    return Result::ONGOING;
+    return deadPosition(state) ? Result::DRAW : Result::ONGOING;
+}
+
+progressive::Claim progressive::claim(const State &state, const History &history)
+{
+    if (history.repeated(state))
+        return Claim::REPETITION;
+    return state.quietSeries >= QUIET_SERIES_LIMIT ? Claim::QUIET : Claim::NONE;
+}
+
+void progressive::History::clear()
+{
+    entries.clear();
+    hasRepeats = false;
+}
+
+void progressive::History::record(const State &state)
+{
+    Entry &entry = entries[state.positionKey()];
+    if (entry.count > 0 && entry.series == state.series)
+        return;
+    entry.series = state.series;
+    ++entry.count;
+    hasRepeats = hasRepeats || entry.count >= 2;
+}
+
+bool progressive::History::repeated(const State &state) const
+{
+    if (!hasRepeats)
+        return false;
+    const auto it = entries.find(state.positionKey());
+    return it != entries.end() && it->second.count - (it->second.series == state.series ? 1 : 0) >= 2;
 }
 
 Move progressive::parseMove(const State &state, const std::string &text)
@@ -683,7 +782,7 @@ void progressive::divide(const State &state, int depth)
 bool progressive::suite()
 {
     const auto start = std::chrono::steady_clock::now();
-    bool ok = true;
+    bool ok = checkRules();
     uint64_t total = 0;
     int index = 0;
     for (const TestCase &test : SUITE)

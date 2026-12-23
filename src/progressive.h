@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 
 namespace progressive
 {
@@ -31,6 +32,7 @@ namespace progressive
         int remaining() const { return series - played; }
         PieceType typeOn(Square s) const;
         uint64_t fullKey() const;
+        uint64_t positionKey() const;
     };
 
     enum class Filter
@@ -46,6 +48,32 @@ namespace progressive
         DRAW
     };
 
+    enum class Claim
+    {
+        NONE,
+        REPETITION,
+        QUIET
+    };
+
+    class History
+    {
+    public:
+        void clear();
+        void record(const State &state);
+        bool repeated(const State &state) const;
+        bool repeatable() const { return hasRepeats; }
+
+    private:
+        struct Entry
+        {
+            int series = 0;
+            int count = 0;
+        };
+
+        std::unordered_map<uint64_t, Entry> entries;
+        bool hasRepeats = false;
+    };
+
     void init();
 
     void setEnabled(bool value);
@@ -53,15 +81,16 @@ namespace progressive
 
     bool setFen(State &state, const std::string &fen);
     std::string fen(const State &state);
-    void printBoard(const State &state);
+    void printBoard(const State &state, const History &history);
 
     void generate(const State &state, MoveList &list, Filter filter = Filter::LEGAL);
     bool hasMove(const State &state);
     bool inCheck(const State &state, Color side);
     Bitboard attackedBy(const State &state, Color side, Bitboard occupied, PieceType below = NO_PIECE_TYPE);
     void doMove(State &state, Move move);
-    bool insufficientMaterial(const State &state);
+    bool deadPosition(const State &state);
     Result result(const State &state);
+    Claim claim(const State &state, const History &history);
 
     Move parseMove(const State &state, const std::string &text);
 

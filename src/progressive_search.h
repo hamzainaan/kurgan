@@ -5,7 +5,7 @@
 
 namespace progressive
 {
-    void prepare(const State &root, const search::SearchLimits &limits);
+    void prepare(const State &root, const search::SearchLimits &limits, const History &history);
     void go(const State &root, const search::SearchLimits &limits);
     void stop();
     void ponderhit();

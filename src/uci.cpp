@@ -244,7 +244,7 @@ namespace
         }
     }
 
-    void parseVariantPosition(std::istringstream &ss, progressive::State &state)
+    void parseVariantPosition(std::istringstream &ss, progressive::State &state, progressive::History &history)
     {
         std::string token;
         ss >> token;
@@ -270,6 +270,9 @@ namespace
             return;
         }
 
+        history.clear();
+        history.record(state);
+
         ss >> token;
         if (token == "moves")
         {
@@ -283,6 +286,7 @@ namespace
                     break;
                 }
                 progressive::doMove(state, m);
+                history.record(state);
             }
         }
     }
@@ -366,9 +370,10 @@ namespace
             thread = std::thread([pos, limits]() { search::go(pos, limits); });
         }
 
-        void start(const progressive::State &state, const search::SearchLimits &limits)
+        void start(const progressive::State &state, const progressive::History &history,
+                   const search::SearchLimits &limits)
         {
-            progressive::prepare(state, limits);
+            progressive::prepare(state, limits, history);
             variant = true;
             active = true;
             thread = std::thread([state, limits]() { progressive::go(state, limits); });
@@ -597,7 +602,8 @@ namespace
     }
 
     // Switches debug mode or prints the board when given no argument
-    void handleDebug(std::istringstream &ss, const Position &pos, const progressive::State &state, bool searching)
+    void handleDebug(std::istringstream &ss, const Position &pos, const progressive::State &state,
+                     const progressive::History &history, bool searching)
     {
         std::string arg;
         ss >> arg;
@@ -620,7 +626,7 @@ namespace
             std::lock_guard<std::mutex> lock(search::outputLock());
             if (progressive::enabled())
             {
-                progressive::printBoard(state);
+                progressive::printBoard(state, history);
             }
             else
             {
@@ -671,7 +677,9 @@ void uci::loop()
     pos.setFen(START_FEN);
 
     progressive::State state;
+    progressive::History history;
     progressive::setFen(state, START_FEN);
+    history.record(state);
 
     SearchThread searcher;
 
@@ -726,6 +734,8 @@ void uci::loop()
             {
                 pos.setFen(START_FEN);
                 progressive::setFen(state, START_FEN);
+                history.clear();
+                history.record(state);
                 previousMove = Move();
                 previousVictim = NO_PIECE_TYPE;
             }
@@ -736,7 +746,7 @@ void uci::loop()
                 continue;
             searcher.join();
             if (progressive::enabled())
-                parseVariantPosition(ss, state);
+                parseVariantPosition(ss, state, history);
             else
                 parsePosition(ss, pos);
         }
@@ -747,7 +757,8 @@ void uci::loop()
             searcher.join();
             if (progressive::enabled())
                 searcher.start(
-                    state, parseGo(ss, [&state](const std::string &text) { return parseVariantMove(state, text); }));
+                    state, history,
+                    parseGo(ss, [&state](const std::string &text) { return parseVariantMove(state, text); }));
             else
                 searcher.start(pos, parseGo(ss, [&pos](const std::string &text) { return parseMove(pos, text); }));
         }
@@ -782,7 +793,7 @@ void uci::loop()
         }
         else if (cmd == "debug")
         {
-            handleDebug(ss, pos, state, searcher.running());
+            handleDebug(ss, pos, state, history, searcher.running());
         }
         else if (cmd == "bench")
         {

@@ -98,7 +98,9 @@ Moves are sent one at a time, as in ordinary UCI. The engine plans the whole ser
 
 The normal search is of no use here, so the variant does not use it, nor the net. A beam search over the series looks for a mate first, and proves there is none when the beam never overflows. Failing that, it collects candidate series, throws out the ones that allow a mate in reply, and spends the rest of its time looking deeper at whatever still seems best. `Threads` and `MultiPV` work; `go depth` counts verification levels rather than plies.
 
-FENs carry three things the standard does not. The series length follows from the side to move and the move number (White on move 3 plays series 5), the en passant field may list several squares (`d6f6`), and an optional seventh field gives the moves already played in the current series. The halfmove clock counts whole series without a capture or pawn move; ten of them are a draw. Threefold repetition is not tracked.
+FENs carry three things the standard does not. The series length follows from the side to move and the move number (White on move 3 plays series 5), the en passant field may list several squares (`d6f6`), and an optional seventh field gives the moves already played in the current series. The halfmove clock counts whole series without a capture or pawn move.
+
+Two draws have to be claimed by the player to move: the same position in three different series, and ten series in a row without a capture or pawn move. The second claim fails if the opponent can show a win. UCI has no way to claim a draw, so the engine prints `info string draw claim repetition` or `info string draw claim quiet` before its `bestmove` and leaves the rest to whoever is arbitrating. It knows the opponent may claim too, and plays accordingly.
 
 ## Thanks
 
