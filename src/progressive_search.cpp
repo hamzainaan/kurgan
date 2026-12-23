@@ -80,15 +80,15 @@ namespace
     };
 
     std::array<Tunable, WEIGHT_NB> weights = {{
-        {"ProgKnight", 197},        {"ProgBishop", 595},       {"ProgRook", 682},          {"ProgQueen", 1049},
-        {"ProgPawnAdvance", 17},    {"ProgPawnRunner", 86},    {"ProgKingFlight", 88},     {"ProgKingAttacked", -32},
-        {"ProgEnemyFlight", 32},    {"ProgHanging", 21},       {"ProgMobility", -2},       {"ProgCheck", 83},
-        {"ProgKingEdge", 10},       {"ProgEnemyEdge", 5},      {"ProgBareArea", 15},       {"ProgBareEdge", 60},
+        {"ProgKnight", 159},        {"ProgBishop", 566},       {"ProgRook", 910},          {"ProgQueen", 1122},
+        {"ProgPawnAdvance", 11},    {"ProgPawnRunner", 132},   {"ProgKingFlight", 41},     {"ProgKingAttacked", -54},
+        {"ProgEnemyFlight", 13},    {"ProgHanging", 16},       {"ProgMobility", -1},       {"ProgCheck", 51},
+        {"ProgKingEdge", 4},        {"ProgEnemyEdge", 6},      {"ProgBareArea", 15},       {"ProgBareEdge", 60},
         {"ProgBareLoose", 100},     {"ProgBareStuck", 600},    {"ProgMateUncovered", 100}, {"ProgMateCheckReady", 13},
         {"ProgMateNearKnight", 12}, {"ProgMateNearBishop", 1}, {"ProgMateNearRook", 23},   {"ProgMateNearQueen", 11},
         {"ProgMateNearKing", 10},   {"ProgMateGuard", 19},     {"ProgMatePawn", 27},       {"ProgMateQueen", 669},
-        {"ProgMateCapture", 80},    {"ProgMateBlocked", -4},   {"ProgRootMate", 3024},     {"ProgRootPool", 2202},
-        {"ProgFirstMate", 1261},    {"ProgFirstWidth", 3},     {"ProgSecondMate", 12452},  {"ProgSecondWidth", 8},
+        {"ProgMateCapture", 80},    {"ProgMateBlocked", -4},   {"ProgRootMate", 4693},     {"ProgRootPool", 3856},
+        {"ProgFirstMate", 1570},    {"ProgFirstWidth", 4},     {"ProgSecondMate", 11681},  {"ProgSecondWidth", 3},
         {"ProgThirdMate", 100000},  {"ProgThirdWidth", 32},    {"ProgThirdReplies", 8},
     }};
 
