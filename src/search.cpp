@@ -1103,6 +1103,11 @@ namespace
                 || pos.isRepetition(ply)))
             return drawScore(pos) + DRAW_JITTER - static_cast<int>(nodes & 2);
 
+        setContinuationRows(pos, ply);
+
+        movegen::Legality legality = movegen::legality(pos);
+        const bool inCheck = legality.checkers != 0;
+
         const bool rootFiltered = ply == 0 && !excludedRootMoves.empty();
         const tt::Entry *tte = (excluded == Move() && !rootFiltered) ? tt::probe(key) : nullptr;
         const bool ttHit = tte != nullptr;
@@ -1138,11 +1143,6 @@ namespace
         }
 
         const bool ttPv = (!inShadowSearch && pvNode) || (ttHit && tte->pv());
-
-        setContinuationRows(pos, ply);
-
-        movegen::Legality legality = movegen::legality(pos);
-        const bool inCheck = legality.checkers != 0;
 
         int staticEval;
         int rawEval = NO_EVAL;

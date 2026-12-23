@@ -2,6 +2,11 @@
 
 #include <cassert>
 
+#if defined(KURGAN_PEXT) && defined(__BMI2__) && !defined(__znver1__) && !defined(__znver2__)
+#define KURGAN_USE_PEXT
+#include <immintrin.h>
+#endif
+
 namespace
 {
     // Chess960 mode changes only how castling moves are encoded for UCI.
@@ -27,6 +32,15 @@ namespace
         Bitboard *attacks;
         int shift;
     };
+
+    size_t attackIndex(const Magic &m, Bitboard occ)
+    {
+#ifdef KURGAN_USE_PEXT
+        return _pext_u64(occ, m.mask);
+#else
+        return ((occ & m.mask) * m.magic) >> m.shift;
+#endif
+    }
 
     std::array<Magic, SQUARE_NB> rookMagic;
     std::array<Magic, SQUARE_NB> bishopMagic;
@@ -191,7 +205,7 @@ namespace
             Bitboard b = 0;
             do
             {
-                const uint64_t idx = (b * magicNumbers[s]) >> magics[s].shift;
+                const size_t idx = attackIndex(magics[s], b);
                 assert(idx < blockSize);
                 magics[s].attacks[idx] =
                     rook ? rookSlow(static_cast<Square>(s), b) : bishopSlow(static_cast<Square>(s), b);
@@ -206,13 +220,13 @@ namespace
     Bitboard bishopAttack(Square sq, Bitboard occ)
     {
         const Magic &m = bishopMagic[sq];
-        return m.attacks[((occ & m.mask) * m.magic) >> m.shift];
+        return m.attacks[attackIndex(m, occ)];
     }
 
     Bitboard rookAttack(Square sq, Bitboard occ)
     {
         const Magic &m = rookMagic[sq];
-        return m.attacks[((occ & m.mask) * m.magic) >> m.shift];
+        return m.attacks[attackIndex(m, occ)];
     }
 
     // Fills the squares strictly between aligned square pairs

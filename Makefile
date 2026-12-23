@@ -144,7 +144,7 @@ LTO      ?= -flto
 DEPS     := $(OBJS:.o=.d)
 
 ifeq ($(TIER),native)
-  ARCHFLAGS := -march=native
+  ARCHFLAGS := -march=native -DKURGAN_PEXT
 else ifeq ($(TIER),baseline)
   ARCHFLAGS :=
 else ifeq ($(TIER),sse42)
@@ -152,7 +152,7 @@ else ifeq ($(TIER),sse42)
 else ifeq ($(TIER),avx2)
   ARCHFLAGS := -march=x86-64-v3
 else ifeq ($(TIER),avx512)
-  ARCHFLAGS := -march=x86-64-v4
+  ARCHFLAGS := -march=x86-64-v4 -DKURGAN_PEXT
 else ifeq ($(TIER),neoverse)
   ARCHFLAGS := -mcpu=neoverse-n1
 else ifeq ($(TIER),apple)
